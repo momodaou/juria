@@ -84,6 +84,8 @@ Permissions : table `permissions_role` + catalogue statique `backend/src/permiss
 
 - **Dernières révisions (déployé le 19/11/2026 : API juria-00252-snf, web juria-web-00341-qrk)** : réglages personnels de notification (e-mail seulement), filtres des liens de notification, 11 natures « Travaux, équipements et installations », aide « Application du Dock », **lot A de l'Atelier d'actes : 4 gabarits de lettres à la juridiction dans le générateur de courriers** (constitution en appel, constitution + renvoi, déclaration d'appel, réponse à sommation ; « à valider par un avocat »), **rétrocessions des avocats apporteurs** (calcul automatique, effet 01/01/2027), **procédures d'un dossier, lots 1-3** (instances principales/incidentes dans un même dossier, juridiction actuelle sur l'étiquette, audiences et étiquettes par procédure, ouverture guidée, procédure sur factures et temps, exclusion automatique des incidents de la rétrocession, alerte précoce à l'ouverture, dossiers liés sans fusion). Détail : `HISTORY.md` (12-13/11/2026).
 
+- **Correction des factures réglées (déployé le 28/11/2026 : API juria-00253-7xf, web juria-web-00342-j6l)** : HT/frais (`factures.corriger_montant`, associés) et TVA (`factures.corriger_tva`, associés + admin générale) corrigibles même après paiement, fondateur exclu ; TTC jamais sous l'encaissé, statut recalculé, rétrocessions non décaissées recalculées (bloqué si déjà décaissée). Détail : `HISTORY.md` (28/11/2026).
+
 ## Notes pour les futures sessions Claude
 - Avant toute action structurante, consigner l'entrée dans `HISTORY.md`.
 - Tenir ce fichier à jour **en le gardant court** : ajouter une ligne de résumé ici, le détail dans `HISTORY.md`. Si ce fichier dépasse ~100 000 caractères, le réduire à nouveau.

@@ -5131,3 +5131,4 @@ Question de l'utilisateur : « y a-t-il un moyen pour qu'on atterrisse exactemen
   - Écran : « Modifier » (associés) / « Corriger la TVA » (admin générale) ; champs grisés selon les droits ; seuls les montants modifiés sont envoyés.
   - Base : bloc ajouté à la fin de `schema.sql` ; migration `migration-factures-correction.sql` (non committée, idempotente, 1 import).
   - Tests : `factureCorrection` (13) ; 2 tests de `finance` qui vérifiaient l'ancien verrou adaptés ; suite complète 1095/1098 (mêmes 3 échecs de notifications liés à la date, sans rapport). Build Angular OK. A déployer : migration, puis API + web.
+- Déployé le 28/11/2026 : migration `factures-correction` importée, puis API juria-00253-7xf, web juria-web-00342-j6l (correction des factures réglées : HT/frais associés, TVA associés + admin générale) ; /health et / = 200.
