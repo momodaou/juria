@@ -85,9 +85,15 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
           </label>
         }
         <label>TVA %
-          <input type="number" [(ngModel)]="tva" name="tva" />
+          <input type="number" [(ngModel)]="tva" name="tva" [disabled]="sansTva" />
           <span class="hint">Par défaut : 18 % (client Mali) / 0 % (client hors Mali) — laisser vide pour appliquer ce défaut.</span>
+          <span class="case-integrale"><input type="checkbox" [(ngModel)]="sansTva" name="sansTva" /> TVA non applicable</span>
         </label>
+        @if (sansTva) {
+          <label>Motif (facultatif, imprimé sur la facture)
+            <input [(ngModel)]="motifExoneration" name="motifExo" maxlength="200" placeholder="ex. Prestation hors champ de la TVA" />
+          </label>
+        }
         <label>Compte à créditer
           <select [(ngModel)]="compteReglementId" name="compte">
             <option value="">— non précisé —</option>
@@ -410,8 +416,14 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                       <input type="number" [(ngModel)]="edit.montant_ht" [name]="'edHt' + f.id" min="0" [disabled]="!auth.peut('factures.corriger_montant')" />
                     </label>
                     <label>TVA %
-                      <input type="number" [(ngModel)]="edit.taux_tva" [name]="'edTva' + f.id" min="0" [disabled]="!auth.peut('factures.corriger_tva')" />
+                      <input type="number" [(ngModel)]="edit.taux_tva" [name]="'edTva' + f.id" min="0" [disabled]="!auth.peut('factures.corriger_tva') || edit.sans_tva" />
+                      <span class="case-integrale"><input type="checkbox" [(ngModel)]="edit.sans_tva" [name]="'edSansTva' + f.id" [disabled]="!auth.peut('factures.corriger_tva')" /> TVA non applicable</span>
                     </label>
+                    @if (edit.sans_tva) {
+                      <label>Motif (facultatif, imprimé sur la facture)
+                        <input [(ngModel)]="edit.motif_exoneration" [name]="'edMotifExo' + f.id" maxlength="200" placeholder="ex. Prestation hors champ de la TVA" [disabled]="!auth.peut('factures.corriger_tva')" />
+                      </label>
+                    }
                     <label>Frais
                       <input type="number" [(ngModel)]="edit.montant_frais" [name]="'edFrais' + f.id" min="0" [disabled]="!auth.peut('factures.corriger_montant')" />
                     </label>
@@ -526,6 +538,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
   `,
   styles: [`
     .form label.case-integrale{flex-direction:row;align-items:center;gap:8px;flex-wrap:wrap;grid-column:1 / -1;margin-top:6px}
+    span.case-integrale{display:flex;align-items:center;gap:6px;margin-top:4px;font-weight:400}
     .form label.case-integrale input{width:auto;height:auto;padding:0;margin:0;flex:none}
     .alerte-especes{background:#fffaf0;border:1px solid #f0dcae;border-radius:10px;padding:12px 16px;margin-bottom:14px}
     .ligne-depot{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:6px 0;border-top:1px solid #f0dcae;font-size:var(--fs-base)}
@@ -614,6 +627,8 @@ export class FacturationComponent implements OnInit {
   // Laissé vide par défaut : le backend applique alors 18% (client Mali) ou
   // 0% (client hors Mali) selon la localisation — voir factures.js.
   tva: number | null = null;
+  sansTva = false;
+  motifExoneration = '';
   // Réglage/informations de paiement (28/08/2026, facture PDF enrichie) —
   // mode_reglement/compte_reglement_id/mention existaient déjà au schéma
   // depuis le 17/08/2026 mais n'étaient acceptés par aucune route avant ce
@@ -1132,6 +1147,8 @@ export class FacturationComponent implements OnInit {
       mode: f.mode || 'forfait',
       montant_ht: f.montant_ht,
       taux_tva: f.taux_tva,
+      sans_tva: f.avec_tva === false,
+      motif_exoneration: f.motif_exoneration || '',
       montant_frais: f.montant_frais,
       date_emission: f.date_emission ? String(f.date_emission).slice(0, 10) : '',
       numero_origine: f.numero_origine || '',
@@ -1182,8 +1199,21 @@ export class FacturationComponent implements OnInit {
       if (change(this.edit.montant_ht, f.montant_ht)) payload.montant_ht = Number(this.edit.montant_ht);
       if (change(this.edit.montant_frais, f.montant_frais)) payload.montant_frais = Number(this.edit.montant_frais);
     }
-    if (this.auth.peut('factures.corriger_tva') && change(this.edit.taux_tva, f.taux_tva)) {
-      payload.taux_tva = Number(this.edit.taux_tva);
+    // 28/11/2026 — « TVA non applicable » (case) : avec_tva = false, taux forcé à 0 côté serveur, motif facultatif.
+    if (this.auth.peut('factures.corriger_tva')) {
+      const etaitSansTva = f.avec_tva === false;
+      if (this.edit.sans_tva) {
+        if (!etaitSansTva) payload.avec_tva = false;
+        if ((this.edit.motif_exoneration || '').trim() !== (f.motif_exoneration || '')) payload.motif_exoneration = (this.edit.motif_exoneration || '').trim();
+      } else {
+        const taux = this.edit.taux_tva;
+        if (taux === null || taux === undefined || taux === '') {
+          this.erreur.set('Indiquez le taux de TVA (ex. 18) ou cochez « TVA non applicable ».');
+          return;
+        }
+        if (etaitSansTva) { payload.avec_tva = true; payload.taux_tva = Number(taux); }
+        else if (change(taux, f.taux_tva)) payload.taux_tva = Number(taux);
+      }
     }
     if (!Object.keys(payload).length) { this.editionId.set(null); return; }
     this.api.modifierFacture(f.id, payload).subscribe({
@@ -1221,7 +1251,10 @@ export class FacturationComponent implements OnInit {
     else payload.dossier_id = this.dossierId;
     if (this.procedureFacture && this.dossierId !== '__autre__') payload.instance_id = this.procedureFacture;
     if (this.objet) payload.objet = this.objet;
-    if (this.tva !== null) payload.taux_tva = this.tva;
+    if (this.sansTva) {
+      payload.avec_tva = false;
+      if (this.motifExoneration.trim()) payload.motif_exoneration = this.motifExoneration.trim();
+    } else if (this.tva !== null) payload.taux_tva = this.tva;
     if ((this.devise === 'USD' || this.devise === 'GBP') && this.tauxApplique) payload.taux_applique = this.tauxApplique;
     this.ajouterInfosReglement(payload, this.etatNouvelle());
     this.creationFactureEnCours.set(true);
@@ -1231,6 +1264,7 @@ export class FacturationComponent implements OnInit {
         this.message.set(`Facture ${f.numero} émise (TTC ${f.montant_ttc} ${f.devise})${f.acompte ? ' — acompte de ' + f.acompte + ' enregistré, statut : ' + f.statut : ''}.`);
         this.montantHt = null; this.tauxApplique = null; this.objet = ''; this.factureClientId = null; this.factureClientNom = null; this.reinitialiserAcompte();
         this.procedureFacture = '';
+        this.sansTva = false; this.motifExoneration = '';
         this.rafraichir();
       },
       error: (e) => { this.creationFactureEnCours.set(false); this.erreur.set(e?.error?.error ?? 'Émission impossible'); },

@@ -326,14 +326,21 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   doc.rect(xLabel - 6, yBox - 6, largeurPage + 12, hauteurBox).fill(STYLE.fondTotal);
   doc.fillColor(STYLE.texte);
   doc.font("Helvetica").fontSize(9);
-  doc.text(`TVA (${Number(fac.taux_tva)} %)`, xLabel, yBox, { width: xMontant - xLabel - 10 });
-  doc.text(`${fmt(fac.montant_tva)} ${fac.devise}`, xMontant, yBox, { width: largeurPage - xMontant + xLabel, align: "right" });
+  // 28/11/2026 — facture non soumise à la TVA : « TVA non applicable » au lieu de « TVA (0 %) ».
+  const sansTva = fac.avec_tva === false;
+  doc.text(sansTva ? "TVA non applicable" : `TVA (${Number(fac.taux_tva)} %)`, xLabel, yBox, { width: xMontant - xLabel - 10 });
+  doc.text(sansTva ? "—" : `${fmt(fac.montant_tva)} ${fac.devise}`, xMontant, yBox, { width: largeurPage - xMontant + xLabel, align: "right" });
   doc.font("Helvetica-Bold").fontSize(12);
   doc.text("TOTAL TTC", xLabel, yBox + 20, { width: xMontant - xLabel - 10 });
   doc.text(`${fmt(fac.montant_ttc)} ${fac.devise}`, xMontant, yBox + 20, { width: largeurPage - xMontant + xLabel, align: "right" });
   doc.lineWidth(1);
   doc.rect(xLabel - 6, yBox - 6, largeurPage + 12, hauteurBox).strokeColor(STYLE.bleu).stroke();
   doc.y = yBox + hauteurBox + 6;
+  if (sansTva && fac.motif_exoneration) {
+    doc.font("Helvetica-Oblique").fontSize(8).fillColor(STYLE.texte);
+    doc.text(`TVA non applicable : ${fac.motif_exoneration}`, xLabel, doc.y, { width: largeurPage });
+    doc.moveDown(0.3);
+  }
 
   if (fac.devise !== "XOF") {
     doc.font("Helvetica").fontSize(8).fillColor(STYLE.grisClair);

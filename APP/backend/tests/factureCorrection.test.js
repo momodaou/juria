@@ -197,3 +197,51 @@ describe("Correction du HT et rétrocessions", () => {
     expect((await corriger(id, { taux_tva: 0 })).status).toBe(200);
   });
 });
+
+// ---------- « TVA non applicable » (28/11/2026) ----------
+function texteDuPdf(id) {
+  return auth(request(app).get(`/api/factures/${id}/pdf`)).buffer(true).parse((response, cb) => {
+    const chunks = [];
+    response.on("data", (c) => chunks.push(c));
+    response.on("end", () => cb(null, Buffer.concat(chunks)));
+  }).then((r) => [...r.body.toString("latin1").matchAll(/<([0-9a-fA-F]+)>/g)].map((m) => Buffer.from(m[1], "hex").toString("latin1")).join(""));
+}
+
+describe("TVA non applicable", () => {
+  test("correction d'une facture payée : TVA exclue, TTC = HT, motif imprimé sur le PDF", async () => {
+    const f = await creer();
+    await payer(f.body.id, 100000);
+    const r = await corriger(f.body.id, { avec_tva: false, motif_exoneration: "Prestation hors champ de la TVA" });
+    expect(r.status).toBe(200);
+    expect(r.body.avec_tva).toBe(false);
+    expect(Number(r.body.taux_tva)).toBe(0);
+    expect(Number(r.body.montant_ttc)).toBe(100000);
+    expect(r.body.statut).toBe("payee");
+    const texte = await texteDuPdf(f.body.id);
+    expect(texte).toMatch(/TVA non applicable/);
+    expect(texte).toMatch(/Prestation hors champ de la TVA/);
+    expect(texte).not.toMatch(/TVA \(0 %\)/);
+  });
+
+  test("réactiver la TVA exige un taux positif", async () => {
+    const f = await creer({ avec_tva: false });
+    expect(Number(f.body.montant_ttc)).toBe(100000);
+    expect((await corriger(f.body.id, { avec_tva: true })).status).toBe(400);
+    const r = await corriger(f.body.id, { avec_tva: true, taux_tva: 18 });
+    expect(r.status).toBe(200);
+    expect(r.body.avec_tva).toBe(true);
+    expect(Number(r.body.montant_ttc)).toBe(118000);
+  });
+
+  test("admin générale peut exclure la TVA ; refus si l'encaissé dépasse le nouveau TTC", async () => {
+    const jeton = await connecter("admin_general");
+    const f = await creer();
+    await payer(f.body.id, 50000);
+    const ok = await corrigerEn(jeton, f.body.id, { avec_tva: false });
+    expect(ok.status).toBe(200);
+    expect(ok.body.statut).toBe("partielle");
+    const g = await creer();
+    await payer(g.body.id, 118000);
+    expect((await corrigerEn(jeton, g.body.id, { avec_tva: false })).status).toBe(409);
+  });
+});
