@@ -631,10 +631,14 @@ router.put("/:id", requirePermission("factures.annuler"), async (req, res) => {
     const MODES_HONORAIRES = ["forfait", "temps_passe", "success_fee", "abonnement", "consultation", "autre"];
     if (b.mode && !MODES_HONORAIRES.includes(b.mode)) return res.status(400).json({ error: "Mode d'honoraires invalide." });
     if (b.mode_reglement && !PAR_CODE[b.mode_reglement]) return res.status(400).json({ error: "Moyen de règlement invalide : choisissez dans la liste." });
-    const financeTouchee = b.montant_ht !== undefined || b.taux_tva !== undefined || b.montant_frais !== undefined;
-    if (financeTouchee && cur.rows[0].statut !== "emise") {
+    // 28/11/2026 (signalé par l'utilisateur : TVA impossible à corriger sur une facture déjà réglée) : seuls le HT et
+    // les frais restent verrouillés dès qu'un paiement existe (le HT est la base des rétrocessions). La TVA se corrige
+    // à tout moment, à condition que le nouveau TTC ne descende pas sous le montant déjà encaissé ; le statut
+    // (émise / partielle / payée) est ensuite recalculé.
+    const montantTouche = b.montant_ht !== undefined || b.montant_frais !== undefined;
+    if (montantTouche && cur.rows[0].statut !== "emise") {
       return res.status(409).json({
-        error: "Le montant ne peut plus être corrigé : un paiement est déjà enregistré sur cette facture. Retirez-le d'abord (onglet Paiements) pour pouvoir le corriger.",
+        error: "Le montant HT et les frais ne peuvent plus être corrigés : un paiement est déjà enregistré sur cette facture. Retirez-le d'abord (onglet Paiements) pour pouvoir les corriger. La TVA, elle, reste corrigible.",
       });
     }
 
@@ -657,7 +661,10 @@ router.put("/:id", requirePermission("factures.annuler"), async (req, res) => {
     }
 
     const ht = b.montant_ht !== undefined ? Math.round(Number(b.montant_ht)) : Number(cur.rows[0].montant_ht);
-    if (!Number.isFinite(ht) || ht <= 0) return res.status(400).json({ error: "montant_ht invalide (nombre positif requis)" });
+    // HT nul admis pour une facture de débours seuls (sinon toute correction de cette facture était refusée).
+    if (!Number.isFinite(ht) || ht < 0 || (ht === 0 && !(Number(cur.rows[0].montant_debours) > 0))) {
+      return res.status(400).json({ error: "montant_ht invalide (nombre positif requis)" });
+    }
     const tauxTva = b.taux_tva !== undefined ? Number(b.taux_tva) : Number(cur.rows[0].taux_tva);
     if (!Number.isFinite(tauxTva) || tauxTva < 0) return res.status(400).json({ error: "taux_tva invalide" });
     const frais = b.montant_frais !== undefined ? Math.round(Number(b.montant_frais)) : Number(cur.rows[0].montant_frais);
@@ -668,6 +675,13 @@ router.put("/:id", requirePermission("factures.annuler"), async (req, res) => {
     const tva = Math.round((ht * tauxTva) / 100);
     const ttc = ht + tva + frais + debours;
     const ttcXof = Math.round(ttc * tauxApplique);
+    const { rows: [deja] } = await pool.query("SELECT COALESCE(SUM(montant),0) AS regle FROM paiements WHERE facture_id = $1", [req.params.id]);
+    const regle = Number(deja.regle);
+    if (regle > 0 && ttc < regle) {
+      return res.status(409).json({
+        error: `Correction impossible : le nouveau total TTC (${ttc.toLocaleString("fr-FR")}) serait inférieur au montant déjà encaissé (${regle.toLocaleString("fr-FR")}). Retirez ou corrigez d'abord le paiement.`,
+      });
+    }
 
     const { rows } = await pool.query(
       `UPDATE factures SET
@@ -684,6 +698,8 @@ router.put("/:id", requirePermission("factures.annuler"), async (req, res) => {
        b.date_echeance || null, b.mode_reglement || null, b.compte_reglement_id || null, b.mention ?? null,
        req.params.id, b.mode || null, emission.date, b.numero_origine !== undefined, origine.numero]
     );
+    // Le TTC a pu changer (TVA corrigée sur une facture déjà réglée) : statut recalculé d'après les paiements.
+    if (regle > 0 && ttc !== Number(cur.rows[0].montant_ttc)) rows[0].statut = await majStatut(req.params.id);
     // Procédure concernée (lot 3) : modifiable tant qu'aucune rétrocession n'existe sur la facture ; une facture d'incident
     // postérieur est alors exclue de la rétrocession (jamais réintégrée automatiquement : action « Réintégrer » du menu).
     if (Object.prototype.hasOwnProperty.call(b, "instance_id")) {

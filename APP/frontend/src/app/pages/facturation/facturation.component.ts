@@ -410,7 +410,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                       <input type="number" [(ngModel)]="edit.montant_ht" [name]="'edHt' + f.id" [disabled]="f.statut !== 'emise'" />
                     </label>
                     <label>TVA %
-                      <input type="number" [(ngModel)]="edit.taux_tva" [name]="'edTva' + f.id" [disabled]="f.statut !== 'emise'" />
+                      <input type="number" [(ngModel)]="edit.taux_tva" [name]="'edTva' + f.id" min="0" />
                     </label>
                     <label>Frais
                       <input type="number" [(ngModel)]="edit.montant_frais" [name]="'edFrais' + f.id" [disabled]="f.statut !== 'emise'" />
@@ -443,7 +443,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                     </label>
                   </div>
                   @if (f.statut !== 'emise') {
-                    <p class="hint">Le montant (HT/TVA/frais) est verrouillé — un paiement est déjà enregistré sur cette facture. <button type="button" class="lien" (click)="ouvrirPaiements(f)">Voir/retirer le paiement</button> pour pouvoir le corriger.</p>
+                    <p class="hint">Le montant HT et les frais sont verrouillés — un paiement est déjà enregistré sur cette facture. <button type="button" class="lien" (click)="ouvrirPaiements(f)">Voir/retirer le paiement</button> pour pouvoir les corriger. La TVA reste corrigible (le total TTC ne peut pas descendre sous le montant déjà encaissé ; le statut est recalculé).</p>
                   }
                   @if (erreur()) { <p class="err">{{ erreur() }}</p> }
                   <button class="lien" (click)="enregistrerEdition(f)">Enregistrer</button>
@@ -1163,8 +1163,11 @@ export class FacturationComponent implements OnInit {
     }
     if (f.statut === 'emise') {
       payload.montant_ht = this.edit.montant_ht;
-      payload.taux_tva = this.edit.taux_tva;
       payload.montant_frais = this.edit.montant_frais;
+    }
+    // 28/11/2026 : la TVA se corrige même après un paiement (contrôle du TTC et recalcul du statut côté serveur).
+    if (this.edit.taux_tva !== null && this.edit.taux_tva !== '' && Number(this.edit.taux_tva) !== Number(f.taux_tva)) {
+      payload.taux_tva = Number(this.edit.taux_tva);
     }
     this.api.modifierFacture(f.id, payload).subscribe({
       next: () => { this.editionId.set(null); this.rafraichir(); },
