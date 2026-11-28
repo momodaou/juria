@@ -1,7 +1,7 @@
 // JURIA — Facturation & paiements
 const express = require("express");
 const { pool } = require("../db");
-const { requirePermission, estAutorise } = require("../permissions");
+const { requirePermission, requireAnyPermission, estAutorise } = require("../permissions");
 const { envoyerFacturePdf } = require("../facturePdf");
 const { logAudit, diffChamps } = require("../audit");
 const { declencherSansEchec } = require("../retrocessionsAuto");
@@ -615,7 +615,10 @@ router.post("/:id/annuler", requirePermission("factures.annuler"), async (req, r
 // cette correction, voir majStatut) ; les champs purement administratifs
 // (objet, échéance, règlement, mention) restent corrigibles à tout moment
 // tant que la facture n'est pas annulée (seul état réellement figé).
-router.put("/:id", requirePermission("factures.annuler"), async (req, res) => {
+// 28/11/2026 — droits champ par champ : HT/frais = factures.corriger_montant (associés) ; TVA = factures.corriger_tva
+// (associés + admin générale) ; les autres champs (objet, mode, dates, règlement, mention, procédure) = factures.annuler.
+const CHAMPS_ADMINISTRATIFS = ["objet", "mode", "date_emission", "numero_origine", "date_echeance", "mode_reglement", "compte_reglement_id", "mention", "instance_id"];
+router.put("/:id", requireAnyPermission(["factures.annuler", "factures.corriger_montant", "factures.corriger_tva"]), async (req, res) => {
   const b = req.body || {};
   try {
     const cur = await pool.query(
@@ -635,11 +638,18 @@ router.put("/:id", requirePermission("factures.annuler"), async (req, res) => {
     // les frais restent verrouillés dès qu'un paiement existe (le HT est la base des rétrocessions). La TVA se corrige
     // à tout moment, à condition que le nouveau TTC ne descende pas sous le montant déjà encaissé ; le statut
     // (émise / partielle / payée) est ensuite recalculé.
+    const peut = (code) => estAutorise(req.user.role, code, req.user.sub);
     const montantTouche = b.montant_ht !== undefined || b.montant_frais !== undefined;
-    if (montantTouche && cur.rows[0].statut !== "emise") {
-      return res.status(409).json({
-        error: "Le montant HT et les frais ne peuvent plus être corrigés : un paiement est déjà enregistré sur cette facture. Retirez-le d'abord (onglet Paiements) pour pouvoir les corriger. La TVA, elle, reste corrigible.",
-      });
+    const tvaTouchee = b.taux_tva !== undefined;
+    const adminTouche = CHAMPS_ADMINISTRATIFS.some((c) => Object.prototype.hasOwnProperty.call(b, c));
+    if (montantTouche && !(await peut("factures.corriger_montant"))) {
+      return res.status(403).json({ error: "Vous n'êtes pas autorisé à corriger le montant HT ou les frais d'une facture." });
+    }
+    if (tvaTouchee && !(await peut("factures.corriger_tva"))) {
+      return res.status(403).json({ error: "Vous n'êtes pas autorisé à corriger la TVA d'une facture." });
+    }
+    if (adminTouche && !(await peut("factures.annuler"))) {
+      return res.status(403).json({ error: "Vous n'êtes autorisé qu'à corriger la TVA de cette facture." });
     }
 
     // Date d'émission (07/11/2026) : corrigible, jamais dans le futur, jamais après un paiement déjà enregistré ;
@@ -682,6 +692,21 @@ router.put("/:id", requirePermission("factures.annuler"), async (req, res) => {
         error: `Correction impossible : le nouveau total TTC (${ttc.toLocaleString("fr-FR")}) serait inférieur au montant déjà encaissé (${regle.toLocaleString("fr-FR")}). Retirez ou corrigez d'abord le paiement.`,
       });
     }
+    // Rétrocessions automatiques des apporteurs (base = HT, nées à l'encaissement intégral) : si le HT change, ou si la
+    // facture cesse d'être intégralement réglée, celles qui ne sont pas encore décaissées sont retirées puis recréées
+    // à l'encaissement intégral sur le nouveau HT ; une rétrocession déjà décaissée bloque ces corrections.
+    const htChange = ht !== Number(cur.rows[0].montant_ht);
+    const resteReglee = regle >= ttc && ttc > 0;
+    const retroAReprendre = htChange || (cur.rows[0].statut === "payee" && !resteReglee);
+    if (retroAReprendre) {
+      const { rows: [dec] } = await pool.query(
+        "SELECT COUNT(*)::int AS n FROM retrocessions WHERE facture_id = $1 AND origine = 'apport' AND statut = 'decaissee'", [req.params.id]);
+      if (dec.n > 0) {
+        return res.status(409).json({
+          error: "Correction impossible : une rétrocession calculée sur cette facture a déjà été décaissée. Régularisez-la d'abord dans Rétrocessions.",
+        });
+      }
+    }
 
     const { rows } = await pool.query(
       `UPDATE factures SET
@@ -699,7 +724,13 @@ router.put("/:id", requirePermission("factures.annuler"), async (req, res) => {
        req.params.id, b.mode || null, emission.date, b.numero_origine !== undefined, origine.numero]
     );
     // Le TTC a pu changer (TVA corrigée sur une facture déjà réglée) : statut recalculé d'après les paiements.
-    if (regle > 0 && ttc !== Number(cur.rows[0].montant_ttc)) rows[0].statut = await majStatut(req.params.id);
+    let retrosRetirees = 0;
+    if (retroAReprendre) {
+      const del = await pool.query(
+        "DELETE FROM retrocessions WHERE facture_id = $1 AND origine = 'apport' AND statut <> 'decaissee'", [req.params.id]);
+      retrosRetirees = del.rowCount;
+    }
+    if (regle > 0 && (ttc !== Number(cur.rows[0].montant_ttc) || retrosRetirees)) rows[0].statut = await majStatut(req.params.id);
     // Procédure concernée (lot 3) : modifiable tant qu'aucune rétrocession n'existe sur la facture ; une facture d'incident
     // postérieur est alors exclue de la rétrocession (jamais réintégrée automatiquement : action « Réintégrer » du menu).
     if (Object.prototype.hasOwnProperty.call(b, "instance_id")) {
@@ -722,7 +753,7 @@ router.put("/:id", requirePermission("factures.annuler"), async (req, res) => {
     const changements = diffChamps(cur.rows[0], rows[0], ["objet", "mode", "montant_ht", "taux_tva", "montant_frais", "montant_ttc", "date_emission", "numero_origine", "date_echeance", "mode_reglement", "compte_reglement_id", "mention"]);
     if (Object.keys(changements).length) {
       await logAudit({ utilisateurId: req.user.sub, action: "modifier_facture", entite: "factures", entiteId: req.params.id,
-        details: { numero: rows[0].numero, statut: rows[0].statut, changements }, ip: req.ip });
+        details: { numero: rows[0].numero, statut: rows[0].statut, changements, ...(retrosRetirees ? { retrocessions_recalculees: retrosRetirees } : {}) }, ip: req.ip });
     }
     res.json(rows[0]);
   } catch (e) {

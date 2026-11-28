@@ -100,6 +100,8 @@ const CATALOGUE = [
   { code: "factures.creer", module: "Chrono & Facturation", label: "Émettre une facture" },
   { code: "factures.paiement.ajouter", module: "Chrono & Facturation", label: "Encaisser un paiement" },
   { code: "factures.annuler", module: "Chrono & Facturation", label: "Annuler une facture émise (non réglée)", restreinte: true },
+  { code: "factures.corriger_montant", module: "Chrono & Facturation", label: "Corriger le montant HT et les frais d'une facture émise, même réglée", restreinte: true },
+  { code: "factures.corriger_tva", module: "Chrono & Facturation", label: "Corriger la TVA d'une facture émise, même réglée", restreinte: true },
 
   { code: "depenses.consulter", module: "Dépenses & caisse", label: "Consulter les dépenses (liste, montants)", restreinte: true },
   { code: "depenses.creer", module: "Dépenses & caisse", label: "Soumettre une dépense" },

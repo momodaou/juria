@@ -394,10 +394,10 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                 <td [attr.colspan]="nbColonnes()">
                   <div class="form">
                     <label>Objet
-                      <input [(ngModel)]="edit.objet" [name]="'edObjet' + f.id" />
+                      <input [(ngModel)]="edit.objet" [name]="'edObjet' + f.id" [disabled]="!auth.peut('factures.annuler')" />
                     </label>
                     <label>Mode d'honoraires
-                      <select [(ngModel)]="edit.mode" [name]="'edMode' + f.id">
+                      <select [(ngModel)]="edit.mode" [name]="'edMode' + f.id" [disabled]="!auth.peut('factures.annuler')">
                         <option value="forfait">Forfait</option>
                         <option value="temps_passe">Temps passé</option>
                         <option value="success_fee">Success fee</option>
@@ -407,31 +407,31 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                       </select>
                     </label>
                     <label>Montant HT
-                      <input type="number" [(ngModel)]="edit.montant_ht" [name]="'edHt' + f.id" [disabled]="f.statut !== 'emise'" />
+                      <input type="number" [(ngModel)]="edit.montant_ht" [name]="'edHt' + f.id" min="0" [disabled]="!auth.peut('factures.corriger_montant')" />
                     </label>
                     <label>TVA %
-                      <input type="number" [(ngModel)]="edit.taux_tva" [name]="'edTva' + f.id" min="0" />
+                      <input type="number" [(ngModel)]="edit.taux_tva" [name]="'edTva' + f.id" min="0" [disabled]="!auth.peut('factures.corriger_tva')" />
                     </label>
                     <label>Frais
-                      <input type="number" [(ngModel)]="edit.montant_frais" [name]="'edFrais' + f.id" [disabled]="f.statut !== 'emise'" />
+                      <input type="number" [(ngModel)]="edit.montant_frais" [name]="'edFrais' + f.id" min="0" [disabled]="!auth.peut('factures.corriger_montant')" />
                     </label>
                     <label>Date d'émission
-                      <input type="date" [(ngModel)]="edit.date_emission" [name]="'edEmis' + f.id" [max]="aujourdhui" />
+                      <input type="date" [(ngModel)]="edit.date_emission" [name]="'edEmis' + f.id" [max]="aujourdhui" [disabled]="!auth.peut('factures.annuler')" />
                     </label>
                     <label>N° d'origine
-                      <input [(ngModel)]="edit.numero_origine" [name]="'edOrig' + f.id" maxlength="60" placeholder="Ancien numéro (facultatif)" />
+                      <input [(ngModel)]="edit.numero_origine" [name]="'edOrig' + f.id" maxlength="60" placeholder="Ancien numéro (facultatif)" [disabled]="!auth.peut('factures.annuler')" />
                     </label>
                     <label>Échéance
-                      <input type="date" [(ngModel)]="edit.date_echeance" [name]="'edEch' + f.id" />
+                      <input type="date" [(ngModel)]="edit.date_echeance" [name]="'edEch' + f.id" [disabled]="!auth.peut('factures.annuler')" />
                     </label>
                     <label>Moyen de règlement
-                      <select [(ngModel)]="edit.mode_reglement" [name]="'edMoyen' + f.id">
+                      <select [(ngModel)]="edit.mode_reglement" [name]="'edMoyen' + f.id" [disabled]="!auth.peut('factures.annuler')">
                         <option value="">— non précisé —</option>
                         @for (m of catalogue(); track m.code) { <option [value]="m.code">{{ m.libelle }}</option> }
                       </select>
                     </label>
                     <label>Compte à créditer
-                      <select [(ngModel)]="edit.compte_reglement_id" [name]="'edCompte' + f.id">
+                      <select [(ngModel)]="edit.compte_reglement_id" [name]="'edCompte' + f.id" [disabled]="!auth.peut('factures.annuler')">
                         <option value="">— non précisé —</option>
                         @for (c of comptes(); track c.id) {
                           <option [value]="c.id">{{ c.intitule }}{{ c.banque ? ' — ' + c.banque : '' }}</option>
@@ -439,11 +439,14 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                       </select>
                     </label>
                     <label class="large">Mention
-                      <input [(ngModel)]="edit.mention" [name]="'edMention' + f.id" />
+                      <input [(ngModel)]="edit.mention" [name]="'edMention' + f.id" [disabled]="!auth.peut('factures.annuler')" />
                     </label>
                   </div>
                   @if (f.statut !== 'emise') {
-                    <p class="hint">Le montant HT et les frais sont verrouillés — un paiement est déjà enregistré sur cette facture. <button type="button" class="lien" (click)="ouvrirPaiements(f)">Voir/retirer le paiement</button> pour pouvoir les corriger. La TVA reste corrigible (le total TTC ne peut pas descendre sous le montant déjà encaissé ; le statut est recalculé).</p>
+                    <p class="hint">Un paiement est déjà enregistré sur cette facture : la correction reste possible, mais le nouveau total TTC ne peut pas descendre sous le montant déjà encaissé ; le statut (partielle / payée) est recalculé. Si le HT change, la rétrocession de l'apporteur non encore décaissée est recalculée.</p>
+                  }
+                  @if (!auth.peut('factures.annuler')) {
+                    <p class="hint">Vous pouvez corriger la TVA de cette facture ; les autres champs sont réservés aux associés.</p>
                   }
                   @if (erreur()) { <p class="err">{{ erreur() }}</p> }
                   <button class="lien" (click)="enregistrerEdition(f)">Enregistrer</button>
@@ -926,12 +929,16 @@ export class FacturationComponent implements OnInit {
     if (f.statut !== 'annulee' && this.auth.peut('retrocessions.creer')) {
       items.push({ label: f.retro_exclue ? 'Réintégrer dans la rétrocession' : 'Exclure de la rétrocession', action: () => this.basculerExclusionRetro(f) });
     }
-    if (this.auth.peut('factures.annuler')) {
+    // 28/11/2026 — « Modifier » aussi pour qui ne peut corriger que la TVA (admin générale) ou le montant.
+    if (this.peutModifierFacture()) {
+      const libelle = this.auth.peut('factures.annuler') ? 'Modifier' : 'Corriger la TVA';
       if (f.statut === 'annulee') {
-        items.push({ label: 'Modifier', action: () => {}, disabled: true, title: 'Facture annulée — plus aucune modification possible.' });
+        items.push({ label: libelle, action: () => {}, disabled: true, title: 'Facture annulée — plus aucune modification possible.' });
       } else {
-        items.push({ label: 'Modifier', action: () => this.commencerEdition(f) });
+        items.push({ label: libelle, action: () => this.commencerEdition(f) });
       }
+    }
+    if (this.auth.peut('factures.annuler')) {
 
       if (f.statut === 'emise') {
         items.push({ label: 'Annuler', action: () => this.annuler(f), danger: true });
@@ -1135,6 +1142,10 @@ export class FacturationComponent implements OnInit {
     };
   }
 
+  peutModifierFacture(): boolean {
+    return this.auth.peut('factures.annuler') || this.auth.peut('factures.corriger_montant') || this.auth.peut('factures.corriger_tva');
+  }
+
   annulerEdition(): void {
     this.editionId.set(null);
   }
@@ -1146,29 +1157,35 @@ export class FacturationComponent implements OnInit {
   // correction de mention/échéance/compte sur une facture déjà réglée.
   enregistrerEdition(f: any): void {
     this.erreur.set('');
-    const payload: any = {
-      objet: this.edit.objet,
-      mode: this.edit.mode || undefined,
-      date_echeance: this.edit.date_echeance || null,
-      mention: this.edit.mention,
-      numero_origine: (this.edit.numero_origine || '').trim(),
-    };
-    if (this.edit.date_emission) payload.date_emission = this.edit.date_emission;
-    // Moyen de règlement choisi explicitement (29/10/2026) ; à défaut, « virement » seulement si un compte est indiqué
-    // et qu'aucun moyen n'était encore enregistré (comportement historique).
-    if (this.edit.mode_reglement) payload.mode_reglement = this.edit.mode_reglement;
-    if (this.edit.compte_reglement_id) {
-      payload.compte_reglement_id = this.edit.compte_reglement_id;
-      if (!payload.mode_reglement && !f.mode_reglement) payload.mode_reglement = 'virement';
+    // 28/11/2026 : chaque famille de champs n'est envoyée que si l'utilisateur a le droit correspondant (le serveur
+    // refuse en 403 un champ non autorisé) ; HT, frais et TVA seulement s'ils ont changé (corrigibles même après paiement).
+    const payload: any = {};
+    if (this.auth.peut('factures.annuler')) {
+      Object.assign(payload, {
+        objet: this.edit.objet,
+        mode: this.edit.mode || undefined,
+        date_echeance: this.edit.date_echeance || null,
+        mention: this.edit.mention,
+        numero_origine: (this.edit.numero_origine || '').trim(),
+      });
+      if (this.edit.date_emission) payload.date_emission = this.edit.date_emission;
+      // Moyen de règlement choisi explicitement (29/10/2026) ; à défaut, « virement » seulement si un compte est indiqué
+      // et qu'aucun moyen n'était encore enregistré (comportement historique).
+      if (this.edit.mode_reglement) payload.mode_reglement = this.edit.mode_reglement;
+      if (this.edit.compte_reglement_id) {
+        payload.compte_reglement_id = this.edit.compte_reglement_id;
+        if (!payload.mode_reglement && !f.mode_reglement) payload.mode_reglement = 'virement';
+      }
     }
-    if (f.statut === 'emise') {
-      payload.montant_ht = this.edit.montant_ht;
-      payload.montant_frais = this.edit.montant_frais;
+    const change = (v: any, actuel: any) => v !== null && v !== undefined && v !== '' && Number(v) !== Number(actuel);
+    if (this.auth.peut('factures.corriger_montant')) {
+      if (change(this.edit.montant_ht, f.montant_ht)) payload.montant_ht = Number(this.edit.montant_ht);
+      if (change(this.edit.montant_frais, f.montant_frais)) payload.montant_frais = Number(this.edit.montant_frais);
     }
-    // 28/11/2026 : la TVA se corrige même après un paiement (contrôle du TTC et recalcul du statut côté serveur).
-    if (this.edit.taux_tva !== null && this.edit.taux_tva !== '' && Number(this.edit.taux_tva) !== Number(f.taux_tva)) {
+    if (this.auth.peut('factures.corriger_tva') && change(this.edit.taux_tva, f.taux_tva)) {
       payload.taux_tva = Number(this.edit.taux_tva);
     }
+    if (!Object.keys(payload).length) { this.editionId.set(null); return; }
     this.api.modifierFacture(f.id, payload).subscribe({
       next: () => { this.editionId.set(null); this.rafraichir(); },
       error: (e) => this.erreur.set(e?.error?.error ?? 'Modification impossible (facture annulée ?)'),

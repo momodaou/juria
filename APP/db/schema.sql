@@ -6333,3 +6333,18 @@ ALTER TABLE parametres_cabinet ALTER COLUMN caisse_procedure_categories SET DEFA
 -- Liste déjà enregistrée : on ajoute la nouvelle nature sans toucher aux autres réglages.
 UPDATE parametres_cabinet SET caisse_procedure_categories = array_append(caisse_procedure_categories, 'frais_notaire')
  WHERE id = 1 AND caisse_procedure_categories IS NOT NULL AND NOT ('frais_notaire' = ANY(caisse_procedure_categories));
+
+-- =====================================================================
+-- 28/11/2026 — Correction des factures émises, même réglées (HT/frais : associés ; TVA : associés + admin générale).
+-- Associé-fondateur exclu (décision de l utilisateur). Ajustable dans la Matrice. Idempotent.
+-- =====================================================================
+INSERT INTO permissions_role (role, action_code, autorise)
+SELECT r, 'factures.corriger_montant', r IN ('associe')
+FROM unnest(ARRAY['associe','associe_fondateur','of_counsel','collaborateur','avocat_stagiaire','stagiaire','juriste',
+                  'admin_general','assistante','comptable','assistant_comptable','admin_it','archiviste']::role_utilisateur[]) AS r
+ON CONFLICT (role, action_code) DO NOTHING;
+INSERT INTO permissions_role (role, action_code, autorise)
+SELECT r, 'factures.corriger_tva', r IN ('associe','admin_general')
+FROM unnest(ARRAY['associe','associe_fondateur','of_counsel','collaborateur','avocat_stagiaire','stagiaire','juriste',
+                  'admin_general','assistante','comptable','assistant_comptable','admin_it','archiviste']::role_utilisateur[]) AS r
+ON CONFLICT (role, action_code) DO NOTHING;

@@ -741,7 +741,8 @@ describe("PUT /api/factures/:id — correction avant tout règlement (diagnostic
     expect(Number(maj.body.montant_ttc)).toBe(150000 + 27000 + 5000);
   });
 
-  test("refuse la correction dès qu'un paiement (même partiel) a été enregistré", async () => {
+  // 28/11/2026 : le montant reste corrigible après un paiement (associés), mais jamais sous l'encaissé.
+  test("après un paiement : correction admise, refusée si le TTC descend sous l'encaissé", async () => {
     const clientId = await creerClient();
     const facture = await request(app)
       .post("/api/factures")
@@ -756,7 +757,12 @@ describe("PUT /api/factures/:id — correction avant tout règlement (diagnostic
       .put(`/api/factures/${facture.body.id}`)
       .set("Authorization", `Bearer ${token}`)
       .send({ montant_ht: 200000 });
-    expect(maj.status).toBe(409);
+    expect(maj.status).toBe(200);
+    const sous = await request(app)
+      .put(`/api/factures/${facture.body.id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ montant_ht: 5000 });
+    expect(sous.status).toBe(409);
   });
 
   test("refuse la correction d'une facture déjà annulée", async () => {
@@ -838,11 +844,11 @@ describe("PUT /api/factures/:id — correction avant tout règlement (diagnostic
     const liste = await request(app).get(`/api/factures/${facture.body.id}/paiements`).set("Authorization", `Bearer ${token}`);
     const paiementId = liste.body[0].id;
 
-    // Tant que le paiement existe, le montant reste verrouillé.
+    // Tant que le paiement existe, le TTC ne peut pas descendre sous l'encaissé (28/11/2026 : le montant n'est plus verrouillé).
     const refuse = await request(app)
       .put(`/api/factures/${facture.body.id}`)
       .set("Authorization", `Bearer ${token}`)
-      .send({ montant_ht: 200000 });
+      .send({ montant_ht: 5000 });
     expect(refuse.status).toBe(409);
     expect(refuse.body.error).toMatch(/paiement/i);
 
