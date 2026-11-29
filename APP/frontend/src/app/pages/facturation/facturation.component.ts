@@ -488,18 +488,19 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                               }
                             } @else if (p.depot_statut === 'depose') { <br /><span class="muted">déposé le {{ p.date_depot | date:'dd/MM/yyyy' }}</span> }
                           </td>
-                          <td>@if (auth.peut('factures.annuler')) { <button class="lien" (click)="commencerEditionPaiement(p)">Modifier le moyen</button> <button class="lien" (click)="supprimerPaiement(f, p)">Supprimer</button> }</td>
+                          <td>@if (auth.peut('factures.annuler')) { <button class="lien" (click)="commencerEditionPaiement(p)">Corriger</button> <button class="lien" (click)="supprimerPaiement(f, p)">Supprimer</button> }</td>
                         </tr>
                         @if (paiementEditId() === p.id) {
                           <tr>
                             <td colspan="6">
                               <h4 class="titre-paiement">Corriger ce paiement</h4>
                               <div class="form">
+                                <label>Montant payé par le client <input type="number" min="1" [(ngModel)]="pEdit.montant" [name]="'pEdMnt' + p.id" /></label>
                                 <label>Date du paiement <input type="date" [(ngModel)]="pEdit.date_paiement" [name]="'pEdDate' + p.id" /></label>
                                 <app-reglement-form [modele]="pEdit" [catalogue]="catalogue()" (validite)="pEditValide.set($event)"></app-reglement-form>
                               </div>
-                              <p class="hint">Corrige le moyen, le compte, les références et la date. Le montant et les frais retenus ne se modifient pas ici : supprimez le paiement et ressaisissez-le si besoin. Action tracée dans le journal d'audit.</p>
-                              <button class="btn" (click)="enregistrerEditionPaiement(f, p)" [disabled]="!pEditValide()">Enregistrer la correction</button>
+                              <p class="hint">Corrige le montant, la date, le moyen, le compte et les références. Le total des paiements ne peut pas dépasser celui de la facture ; son statut est recalculé. Si elle n'est plus entièrement réglée, les rétrocessions non décaissées sont retirées. Pour un paiement saisi sur la mauvaise facture, utilisez « Supprimer ». Action tracée dans le journal d'audit.</p>
+                              <button class="btn" (click)="enregistrerEditionPaiement(f, p)" [disabled]="!pEditValide() || !(pEdit.montant > 0)">Enregistrer la correction</button>
                               <button class="lien" (click)="paiementEditId.set(null); erreurCorrection.set('')">Annuler</button>
                               @if (erreurCorrection()) { <p class="err">{{ erreurCorrection() }}</p> }
                             </td>
@@ -893,7 +894,7 @@ export class FacturationComponent implements OnInit {
     this.api.paiementsFacture(f.id).subscribe({ next: (p) => this.paiements.set(p), error: () => {} });
   }
 
-  // Correction du moyen d'un paiement déjà enregistré (29/10/2026).
+  // Correction d'un paiement déjà enregistré (moyen : 29/10/2026 ; montant : 29/11/2026).
   readonly paiementEditId = signal<string | null>(null);
   pEdit: any = {};
   readonly pEditValide = signal(true);
@@ -901,14 +902,17 @@ export class FacturationComponent implements OnInit {
   readonly erreurCorrection = signal('');
   commencerEditionPaiement(p: any): void {
     this.erreur.set(''); this.erreurCorrection.set('');
-    this.pEdit = { mode: p.mode, references: { ...(p.references_paiement ?? {}) }, compte_id: p.compte_id ?? '', frais_retenus: null,
+    const frais = Number(p.frais_retenus) || 0;
+    this.pEdit = { mode: p.mode, references: { ...(p.references_paiement ?? {}) }, compte_id: p.compte_id ?? '',
+      montant: Number(p.montant_verse ?? p.montant), frais_retenus: frais || null, frais_a_charge: p.frais_a_charge ?? 'cabinet',
       date_paiement: String(p.date_paiement).slice(0, 10) };
     this.paiementEditId.set(p.id);
   }
   enregistrerEditionPaiement(f: any, p: any): void {
     this.erreur.set(''); this.erreurCorrection.set('');
     this.api.modifierPaiement(f.id, p.id, {
-      mode: this.pEdit.mode, references: this.pEdit.references, compte_id: this.pEdit.compte_id || null,
+      montant: this.pEdit.montant, mode: this.pEdit.mode, references: this.pEdit.references, compte_id: this.pEdit.compte_id || null,
+      frais_retenus: this.pEdit.frais_retenus || 0, frais_a_charge: this.pEdit.frais_a_charge,
       date_paiement: this.pEdit.date_paiement || undefined,
     }).subscribe({
       next: () => { this.paiementEditId.set(null); this.ouvrirPaiements(f); this.rafraichir(); },

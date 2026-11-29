@@ -826,49 +826,101 @@ router.post("/:id/paiements", requirePermission("factures.paiement.ajouter"), as
   }
 });
 
-// PUT /api/factures/:id/paiements/:paiementId  { mode?, compte_id?, references?, date_paiement?, date_depot? }
-// (29/10/2026) Corrige le MOYEN d'un paiement déjà enregistré (moyen, compte, références, date) sans le supprimer : jusqu'ici,
-// une erreur de moyen ou de n° de chèque obligeait à supprimer le paiement (statut de la facture rouvert) et à le ressaisir.
-// Le MONTANT, les frais retenus et l'équivalence FCFA ne changent pas ici (supprimer / ressaisir). Même palier que la
-// suppression (factures.annuler) ; tracé avant / après au journal d'audit.
+// PUT /api/factures/:id/paiements/:paiementId  { montant?, mode?, compte_id?, references?, frais_retenus?, frais_a_charge?,
+// date_paiement?, date_depot? } — « Corriger » un paiement déjà enregistré, sans le supprimer (29/10/2026 : le moyen ;
+// 29/11/2026 : aussi le montant, cas d'un paiement saisi à 354 000 au lieu de 300 000). `montant` est la somme payée par
+// le client, comme à la saisie ; le montant imputé n'est recalculé que si elle, les frais ou leur charge changent.
+// Garde-fous : total des paiements ≤ TTC ; statut recalculé ; si la facture n'est plus intégralement réglée, les
+// rétrocessions d'apporteurs non décaissées sont retirées (recréées à l'encaissement intégral) et une rétrocession déjà
+// décaissée bloque la correction. Même palier que la suppression (factures.annuler) ; tracé avant / après.
 router.put("/:id/paiements/:paiementId", requirePermission("factures.annuler"), async (req, res) => {
   const b = req.body || {};
   try {
     const { rows: [p] } = await pool.query(
       `SELECT id, montant, montant_verse, mode, date_paiement::text AS date_paiement, reference, compte_id, references_paiement,
-              frais_retenus, depot_statut, date_depot::text AS date_depot FROM paiements WHERE id = $1 AND facture_id = $2`,
+              frais_retenus, frais_a_charge, taux_applique, depot_statut, date_depot::text AS date_depot
+       FROM paiements WHERE id = $1 AND facture_id = $2`,
       [req.params.paiementId, req.params.id]);
     if (!p) return res.status(404).json({ error: "Paiement introuvable" });
-    const { rows: [fac] } = await pool.query("SELECT statut FROM factures WHERE id = $1", [req.params.id]);
+    const { rows: [fac] } = await pool.query(
+      `SELECT statut, montant_ttc, COALESCE((SELECT SUM(montant) FROM paiements WHERE facture_id = f.id), 0) AS regle
+       FROM factures f WHERE id = $1`, [req.params.id]);
     if (!fac || fac.statut === "annulee") return res.status(409).json({ error: "Facture annulée : paiement non modifiable." });
     const { rows: [issuDeFonds] } = await pool.query("SELECT 1 FROM fonds_tiers_mouvements WHERE paiement_id = $1 AND statut = 'valide' LIMIT 1", [p.id]);
     if (issuDeFonds) return res.status(409).json({ error: "Ce paiement provient d'une imputation sur les fonds de tiers (CARPA) : corrigez-le dans « Fonds de tiers »." });
     const date = b.date_paiement || p.date_paiement;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return res.status(400).json({ error: "Date de paiement invalide (AAAA-MM-JJ)." });
     if (new Date(date) > new Date()) return res.status(400).json({ error: "La date du paiement ne peut pas être dans le futur." });
+    const verseAvant = Number(p.montant_verse ?? p.montant);
+    const verse = b.montant === undefined || b.montant === null || b.montant === "" ? verseAvant : Math.round(Number(b.montant));
+    if (!(verse > 0)) return res.status(400).json({ error: "Le montant doit être positif." });
     const mode = b.mode || p.mode;
     const memeMoyen = mode === p.mode;
     const regl = await preparerReglement(pool, {
       mode,
       compte_id: "compte_id" in b ? (b.compte_id || null) : (memeMoyen ? p.compte_id : null),
       references: b.references !== undefined ? b.references : (memeMoyen ? p.references_paiement : {}),
-      frais_retenus: p.frais_retenus,
+      frais_retenus: "frais_retenus" in b ? b.frais_retenus : p.frais_retenus,
       date_depot: b.date_depot || (memeMoyen && p.date_depot ? p.date_depot : undefined),
       date_paiement: date,
-    }, { montant: Number(p.montant_verse ?? p.montant) });
+    }, { montant: verse });
     if (regl.erreur) return res.status(400).json({ error: regl.erreur });
     const v = regl.valeurs;
+    const charge = b.frais_a_charge === "client" || b.frais_a_charge === "cabinet" ? b.frais_a_charge : p.frais_a_charge;
+    const montantTouche = verse !== verseAvant || v.frais_retenus !== Number(p.frais_retenus) || charge !== p.frais_a_charge;
+    const impute = montantTouche ? montantImpute(verse, v.frais_retenus, charge) : Number(p.montant);
+    if (impute <= 0) return res.status(400).json({ error: "Les frais retenus absorbent tout le paiement." });
+
+    const imputeChange = impute !== Number(p.montant);
+    const ttc = Number(fac.montant_ttc);
+    const autres = Number(fac.regle) - Number(p.montant);
+    const resteReglee = autres + impute >= ttc;
+    if (imputeChange) {
+      if (autres + impute > ttc) {
+        return res.status(409).json({
+          error: `Correction impossible : avec ce montant, les paiements dépasseraient le total de la facture. Maximum pour ce paiement : ${(ttc - autres).toLocaleString("fr-FR")}.`,
+        });
+      }
+      if (!resteReglee) {
+        const { rows: [dec] } = await pool.query(
+          "SELECT COUNT(*)::int AS n FROM retrocessions WHERE facture_id = $1 AND statut = 'decaissee'", [req.params.id]);
+        if (dec.n > 0) {
+          return res.status(409).json({
+            error: "Correction impossible : une rétrocession liée à cette facture a déjà été décaissée sur la base de cet encaissement. Régularisez-la d'abord dans Rétrocessions.",
+          });
+        }
+      }
+    }
+    // Une référence libre ancienne (sans champs détaillés) est conservée tant que le moyen ne change pas.
+    const reference = referenceCourte(v.references) || (memeMoyen && !referenceCourte(p.references_paiement || {}) ? p.reference : null);
     await pool.query(
       `UPDATE paiements SET mode = $1::mode_paiement, date_paiement = $2::date, reference = $3, compte_id = $4::uuid,
-              references_paiement = $5::jsonb, depot_statut = $6, date_depot = $7::date WHERE id = $8`,
-      [mode, date, referenceCourte(v.references) || null, v.compte_id, JSON.stringify(v.references), v.depot_statut, v.date_depot, p.id]);
+              references_paiement = $5::jsonb, depot_statut = $6, date_depot = $7::date,
+              montant = $9, montant_xof = CASE WHEN $10::boolean THEN $11::numeric ELSE montant_xof END,
+              montant_verse = CASE WHEN $10::boolean THEN $12::numeric ELSE montant_verse END,
+              frais_retenus = $13, frais_a_charge = $14
+       WHERE id = $8`,
+      [mode, date, reference, v.compte_id, JSON.stringify(v.references), v.depot_statut, v.date_depot, p.id,
+       impute, montantTouche, Math.round(impute * Number(p.taux_applique || 1)), verse, v.frais_retenus, charge]);
+    let statut = fac.statut;
+    let retrosRetirees = 0;
+    if (imputeChange) {
+      if (!resteReglee) {
+        const del = await pool.query(
+          "DELETE FROM retrocessions WHERE facture_id = $1 AND origine = 'apport' AND statut <> 'decaissee'", [req.params.id]);
+        retrosRetirees = del.rowCount;
+      }
+      statut = await majStatut(req.params.id);
+    }
     await logAudit({
       utilisateurId: req.user.sub, action: "corriger_paiement", entite: "factures", entiteId: req.params.id,
-      details: { paiement_id: p.id, avant: { mode: p.mode, compte_id: p.compte_id, date_paiement: p.date_paiement, references: p.references_paiement },
-                 apres: { mode, compte_id: v.compte_id, date_paiement: date, references: v.references } },
+      details: { paiement_id: p.id,
+                 avant: { montant: Number(p.montant), montant_verse: verseAvant, frais_retenus: Number(p.frais_retenus), mode: p.mode, compte_id: p.compte_id, date_paiement: p.date_paiement, references: p.references_paiement },
+                 apres: { montant: impute, montant_verse: verse, frais_retenus: v.frais_retenus, mode, compte_id: v.compte_id, date_paiement: date, references: v.references },
+                 statut, ...(retrosRetirees ? { retrocessions_recalculees: retrosRetirees } : {}) },
       ip: req.ip,
     });
-    res.json({ id: p.id, mode, compte_id: v.compte_id, date_paiement: date, references: v.references, depot_statut: v.depot_statut });
+    res.json({ id: p.id, montant: impute, statut, mode, compte_id: v.compte_id, date_paiement: date, references: v.references, depot_statut: v.depot_statut });
   } catch (e) {
     console.error(e);
     res.status(400).json({ error: e.message });

@@ -196,6 +196,28 @@ describe("Correction du HT et rétrocessions", () => {
     // la TVA (sans effet sur la base) reste corrigible si la facture reste réglée
     expect((await corriger(id, { taux_tva: 0 })).status).toBe(200);
   });
+
+  test("facture qui n'est plus réglée : rétrocession non décaissée retirée, puis recréée à l'encaissement intégral", async () => {
+    const id = await factureAvecApporteur();
+    const [p] = await paiementsDe(id);
+    const r = await corrigerPaiement(id, p.id, { montant: 800000 });
+    expect(r.status).toBe(200);
+    expect(r.body.statut).toBe("partielle");
+    expect(await retros(id)).toHaveLength(0);
+    await corrigerPaiement(id, p.id, { montant: 1000000 });
+    expect(await retros(id)).toHaveLength(1);
+  });
+
+  test("rétrocession déjà décaissée : baisse refusée, date corrigeable", async () => {
+    const id = await factureAvecApporteur();
+    await pool.query("UPDATE retrocessions SET statut = 'decaissee', decaisse_le = now() WHERE facture_id = $1", [id]);
+    const [p] = await paiementsDe(id);
+    const r = await corrigerPaiement(id, p.id, { montant: 800000 });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/décaissée/);
+    expect(Number((await paiementsDe(id))[0].montant)).toBe(1000000);
+    expect((await corrigerPaiement(id, p.id, { date_paiement: "2026-11-01" })).status).toBe(200);
+  });
 });
 
 // ---------- « TVA non applicable » (28/11/2026) ----------
@@ -243,5 +265,80 @@ describe("TVA non applicable", () => {
     const g = await creer();
     await payer(g.body.id, 118000);
     expect((await corrigerEn(jeton, g.body.id, { avec_tva: false })).status).toBe(409);
+  });
+});
+
+// ---------- « Corriger » un paiement, montant compris (29/11/2026) ----------
+const paiementsDe = async (id) => (await auth(request(app).get(`/api/factures/${id}/paiements`))).body;
+const corrigerPaiement = (id, pid, corps) => auth(request(app).put(`/api/factures/${id}/paiements/${pid}`)).send(corps);
+
+describe("Correction du montant d'un paiement", () => {
+  test("cas réel : 354 000 saisi au lieu de 300 000, puis « TVA non applicable » possible", async () => {
+    const f = await creer({ montant_ht: 300000, montant_frais: 1000 });
+    await payer(f.body.id, 354000);
+    expect((await corriger(f.body.id, { avec_tva: false })).status).toBe(409);
+    const [p] = await paiementsDe(f.body.id);
+    const r = await corrigerPaiement(f.body.id, p.id, { montant: 300000 });
+    expect(r.status).toBe(200);
+    expect(r.body.statut).toBe("partielle");
+    const [q] = await paiementsDe(f.body.id);
+    expect(q.id).toBe(p.id); // corrigé en place, pas recréé
+    expect(Number(q.montant)).toBe(300000);
+    expect(Number(q.montant_verse)).toBe(300000);
+    const tva = await corriger(f.body.id, { avec_tva: false });
+    expect(tva.status).toBe(200);
+    expect(Number(tva.body.montant_ttc)).toBe(301000);
+    const { rows } = await pool.query(
+      "SELECT details FROM journal_audit WHERE action = 'corriger_paiement' AND entite_id = $1", [f.body.id]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].details.avant.montant).toBe(354000);
+    expect(rows[0].details.apres.montant).toBe(300000);
+  });
+
+  test("le total des paiements ne dépasse jamais le TTC ; montant nul refusé ; paiement inchangé", async () => {
+    const f = await creer({ taux_tva: 0 });
+    await payer(f.body.id, 60000);
+    await payer(f.body.id, 30000);
+    const p = (await paiementsDe(f.body.id)).find((x) => Number(x.montant) === 30000);
+    const trop = await corrigerPaiement(f.body.id, p.id, { montant: 40001 });
+    expect(trop.status).toBe(409);
+    expect(trop.body.error).toMatch(/Maximum/);
+    expect((await corrigerPaiement(f.body.id, p.id, { montant: 0 })).status).toBe(400);
+    const ok = await corrigerPaiement(f.body.id, p.id, { montant: 40000 });
+    expect(ok.status).toBe(200);
+    expect(ok.body.statut).toBe("payee");
+  });
+
+  test("référence libre ancienne conservée quand seul le montant change", async () => {
+    const f = await creer({ taux_tva: 0 });
+    await payer(f.body.id, 50000);
+    const [p] = await paiementsDe(f.body.id);
+    await pool.query("UPDATE paiements SET reference = 'Ancienne référence', references_paiement = '{}' WHERE id = $1", [p.id]);
+    await corrigerPaiement(f.body.id, p.id, { montant: 45000 });
+    expect((await paiementsDe(f.body.id))[0].reference).toBe("Ancienne référence");
+  });
+
+  test("frais à la charge du client : la somme imputée est recalculée", async () => {
+    const f = await creer({ taux_tva: 0 });
+    await auth(request(app).post(`/api/factures/${f.body.id}/paiements`)).send({ montant: 50000, mode: "virement_etranger",
+      references: { pays_emetteur: "France", banque_emettrice: "BNP" }, frais_retenus: 2000, frais_a_charge: "client" });
+    const [p] = await paiementsDe(f.body.id);
+    expect(Number(p.montant)).toBe(48000);
+    await corrigerPaiement(f.body.id, p.id, { montant: 60000 });
+    const [q] = await paiementsDe(f.body.id);
+    expect(Number(q.montant)).toBe(58000);
+    expect(Number(q.montant_verse)).toBe(60000);
+    // date seule : le montant imputé ne bouge pas
+    await corrigerPaiement(f.body.id, p.id, { date_paiement: "2026-11-01" });
+    expect(Number((await paiementsDe(f.body.id))[0].montant)).toBe(58000);
+  });
+
+  test("droit inchangé : l'administrateur général ne corrige pas un paiement", async () => {
+    const jeton = await connecter("admin_general");
+    const f = await creer();
+    await payer(f.body.id, 50000);
+    const [p] = await paiementsDe(f.body.id);
+    const r = await request(app).put(`/api/factures/${f.body.id}/paiements/${p.id}`).set("Authorization", `Bearer ${jeton}`).send({ montant: 40000 });
+    expect(r.status).toBe(403);
   });
 });
