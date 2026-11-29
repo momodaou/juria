@@ -86,6 +86,8 @@ Permissions : table `permissions_role` + catalogue statique `backend/src/permiss
 
 - **Correction des factures réglées + « TVA non applicable » (déployé le 28/11/2026 : API juria-00254-c98, web juria-web-00343-h8k)** : case « TVA non applicable » + motif imprimé (colonnes `avec_tva`/`motif_exoneration`) à l'émission et en correction ; HT/frais (`factures.corriger_montant`, associés) et TVA (`factures.corriger_tva`, associés + admin générale) corrigibles même après paiement, fondateur exclu ; TTC jamais sous l'encaissé, statut recalculé, rétrocessions non décaissées recalculées (bloqué si déjà décaissée). Détail : `HISTORY.md` (28/11/2026).
 
+- **« Corriger » un paiement de facture (déployé le 29/11/2026 : API juria-00255-8qd, web juria-web-00344-scl)** : montant, date, moyen, références et frais corrigés en place (`factures.annuler`) ; total des paiements ≤ TTC, statut recalculé, rétrocessions non décaissées retirées si la facture n'est plus réglée, refus si déjà décaissée. Détail : `HISTORY.md` (29/11/2026).
+
 ## Notes pour les futures sessions Claude
 - Avant toute action structurante, consigner l'entrée dans `HISTORY.md`.
 - Tenir ce fichier à jour **en le gardant court** : ajouter une ligne de résumé ici, le détail dans `HISTORY.md`. Si ce fichier dépasse ~100 000 caractères, le réduire à nouveau.
