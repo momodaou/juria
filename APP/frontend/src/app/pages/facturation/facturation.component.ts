@@ -313,8 +313,8 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
             <div class="ligne-depot">
               <span>{{ p.date_paiement | date:'dd/MM/yyyy' }} — {{ p.client }} — facture {{ p.facture_numero }} — <b>{{ p.montant | number }} {{ dev(p.devise) }}</b>@if (p.numero_recu) { — reçu {{ p.numero_recu }} }</span>
               @if (auth.peut('factures.paiement.ajouter')) {
-                <select [(ngModel)]="depotChoix[p.id]" [name]="'depE' + p.id"><option value="">— compte de dépôt —</option>@for (c of comptesDepot(); track c.id) { <option [value]="c.id">{{ c.intitule }}</option> }</select>
-                <button class="btn" (click)="deposer(p)">Enregistrer le dépôt</button>
+                <select class="sel" [ngModel]="depotChoix[p.id] ?? ''" (ngModelChange)="depotChoix[p.id] = $event" [name]="'depE' + p.id"><option value="">— compte de dépôt —</option>@for (c of comptesDepot(); track c.id) { <option [value]="c.id">{{ c.intitule }}</option> }</select>
+                <button class="btn sm" (click)="deposer(p)">Enregistrer le dépôt</button>
               }
             </div>
           }
@@ -483,7 +483,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                             @if (p.depot_statut === 'en_attente') {
                               <br /><span class="tag">à déposer</span>
                               @if (auth.peut('factures.paiement.ajouter')) {
-                                <select [(ngModel)]="depotChoix[p.id]" [name]="'dep' + p.id"><option value="">— compte de dépôt —</option>@for (c of comptesDepot(); track c.id) { <option [value]="c.id">{{ c.intitule }}</option> }</select>
+                                <select class="sel" [ngModel]="depotChoix[p.id] ?? ''" (ngModelChange)="depotChoix[p.id] = $event" [name]="'dep' + p.id"><option value="">— compte de dépôt —</option>@for (c of comptesDepot(); track c.id) { <option [value]="c.id">{{ c.intitule }}</option> }</select>
                                 <button class="lien" (click)="deposer(p)">Déposer</button>
                               }
                             } @else if (p.depot_statut === 'depose') { <br /><span class="muted">déposé le {{ p.date_depot | date:'dd/MM/yyyy' }}</span> }
@@ -540,15 +540,16 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
   styles: [`
     .form label.case-integrale{flex-direction:row;align-items:center;gap:8px;flex-wrap:wrap;grid-column:1 / -1;margin-top:6px}
     span.case-integrale{display:flex;align-items:center;gap:6px;margin-top:4px;font-weight:400}
-    .form label.case-integrale input{width:auto;height:auto;padding:0;margin:0;flex:none}
     .alerte-especes{background:#fffaf0;border:1px solid #f0dcae;border-radius:10px;padding:12px 16px;margin-bottom:14px}
-    .ligne-depot{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:6px 0;border-top:1px solid #f0dcae;font-size:var(--fs-base)}
+    /* Trois colonnes fixes : les menus et les boutons restent alignés quelle que soit la longueur du libellé. */
+    .ligne-depot{display:grid;grid-template-columns:minmax(0,1fr) 260px auto;gap:8px 12px;align-items:center;padding:6px 0;border-top:1px solid #f0dcae;font-size:var(--fs-base)}
     .filtre{background:var(--light);border-radius:8px;padding:9px 14px;font-size:var(--fs-base);color:var(--slate);margin-bottom:14px}
     .form{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px 16px;align-items:start}
     .form .large{grid-column:span 2}
     @media (max-width:760px){.form .large{grid-column:span 1}}
     .form label{display:flex;flex-direction:column;font-size:var(--fs-sm);color:var(--slate);font-weight:600;gap:4px}
     .form input,.form select{border:1px solid var(--line);border-radius:8px;padding:0 10px;height:36px;box-sizing:border-box;width:100%;min-width:0;font-size:var(--fs-base);font-family:inherit}
+    .form input[type=checkbox]{width:16px;height:16px;padding:0;margin:0;flex:none}
     .nowrap-n{white-space:nowrap}
     .titre-paiement{margin:14px 0 6px;font-size:var(--fs-md);color:var(--navy)}
     .origine{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-xs);color:var(--grey);margin-top:2px}

@@ -5146,3 +5146,8 @@ Question de l'utilisateur : « y a-t-il un moyen pour qu'on atterrisse exactemen
 - Écran : « Modifier le moyen » → « Corriger », champ « Montant payé par le client » et frais préremplis.
 - Tests : 7 ajoutés à `factureCorrection` ; suites factures / moyens / rétrocessions / finance / fonds de tiers 110/110 ; suite complète : seuls les 3 échecs connus de notifications liés à la date. Build Angular OK, vérification visuelle locale (354 000 → 300 000). Pas de migration. A déployer : API + web.
 - Déployé le 29/11/2026 (lancé par l'utilisateur) : API juria-00255-8qd, web juria-web-00344-scl ; /health et / = 200. Reste côté utilisateur : corriger le paiement 354 000 → 300 000, cocher « TVA non applicable », vérifier les frais de 1 000.
+
+## 29/11/2026 — Facturation : alignement des dépôts d'espèces et case « TVA non applicable » — NON déployé
+- Observations de l'utilisateur : boutons décalés dans « Encaissements — moyens de paiement » et case « TVA non applicable » trop grosse.
+- Causes : lignes « Espèces à déposer » en disposition libre (menu et bouton suivaient la longueur du libellé) ; les champs de `.form` (hauteur 36 px, pleine largeur) s'appliquaient aussi aux cases à cocher.
+- Correctif (écran seul) : trois colonnes fixes, classes globales `.sel` / `.btn.sm`, libellé « — compte de dépôt — » affiché ; toutes les cases du formulaire en 16 px (émission et correction). Build OK, vérification visuelle locale. A déployer : web.
