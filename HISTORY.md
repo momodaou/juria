@@ -5152,3 +5152,9 @@ Question de l'utilisateur : « y a-t-il un moyen pour qu'on atterrisse exactemen
 - Causes : lignes « Espèces à déposer » en disposition libre (menu et bouton suivaient la longueur du libellé) ; les champs de `.form` (hauteur 36 px, pleine largeur) s'appliquaient aussi aux cases à cocher.
 - Correctif (écran seul) : trois colonnes fixes, classes globales `.sel` / `.btn.sm`, libellé « — compte de dépôt — » affiché ; toutes les cases du formulaire en 16 px (émission et correction). Build OK, vérification visuelle locale. A déployer : web.
 - Déployé le 29/11/2026 (lancé par l'utilisateur) : web juria-web-00345-f76 ; /health et / = 200.
+
+## 30/11/2026 — Écritures trop grosses : taille de texte par défaut — codé et vérifié, à déployer
+- Observation de l'utilisateur : « caractères très gros » sur « Conflits en attente de décision », et ailleurs par moments.
+- Cause : aucune `font-size` sur `body` ; tout texte sans taille explicite prenait les 16 px du navigateur. La consolidation du 11/09/2026 ne portait que sur les tailles déjà écrites.
+- Correctif (`frontend/src/styles.css` seul) : `body` à `--fs-base` (13 px), `h2` `--fs-xl`, `h3` `--fs-lg`, `h4` `--fs-md` ; règle ajoutée à `CLAUDE.md`.
+- Vérifié en local, avant/après, sur 33 vues (écrans, connexion, fiches dossier et client, onglets) : 9 textes courants de 16 px passés à 13 px et 6 sous-titres de 16 à 14 px ; aucun autre changement de taille mesuré, aucun débordement horizontal, aucune erreur. Données d'essai réduites : les formulaires fermés n'ont pas été mesurés (ils héritent de la même règle). Build Angular OK. Pas de changement serveur. A déployer : web.

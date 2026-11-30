@@ -23,7 +23,13 @@
   --fs-5xl:26px; --fs-6xl:34px;
 }
 *{box-sizing:border-box}
-body{margin:0;font-family:'Segoe UI',system-ui,Arial,sans-serif;background:#F4F6F9;color:#22303f}
+/* Taille par défaut (30/11/2026) : sans elle, tout texte dont la taille n'était pas précisée s'affichait
+   à 16 px (valeur du navigateur) au lieu de 13 px — d'où des « gros caractères » à certains endroits.
+   Ne pas la retirer. Les sous-titres ont aussi une taille par défaut ; un composant peut la surcharger. */
+body{margin:0;font-family:'Segoe UI',system-ui,Arial,sans-serif;font-size:var(--fs-base);background:#F4F6F9;color:#22303f}
+h2{font-size:var(--fs-xl)}
+h3{font-size:var(--fs-lg)}
+h4{font-size:var(--fs-md)}
 
 /* Layout applicatif — sidebar dockable (repliable en bandeau d'icônes) */
 .app{display:grid;grid-template-columns:220px 1fr;min-height:100vh;transition:grid-template-columns .18s ease}
