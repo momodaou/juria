@@ -268,7 +268,8 @@ describe("Paiements — GET/DELETE /api/factures/:id/paiements", () => {
 
 describe("Congés — POST /api/cabinet/conges/:id/annuler", () => {
   async function congeApprouve() {
-    const c = await request(app).post("/api/cabinet/conges").set(auth())
+    const demandeur = await creerUtilisateurRole("collaborateur"); // un associé ne décide pas de sa propre demande
+    const c = await request(app).post("/api/cabinet/conges").set(auth(demandeur.token))
       .send({ date_debut: "2026-12-20", date_fin: "2026-12-24" });
     await request(app).post(`/api/cabinet/conges/${c.body.id}/decision`).set(auth()).send({ statut: "approuve" });
     return c.body.id;
@@ -287,7 +288,7 @@ describe("Congés — POST /api/cabinet/conges/:id/annuler", () => {
 
   test("demande encore en attente → 409 (utiliser Retirer) ; sans droit de décision → 403", async () => {
     const c = await request(app).post("/api/cabinet/conges").set(auth())
-      .send({ date_debut: "2026-12-01", date_fin: "2026-12-02" });
+      .send({ date_debut: "2033-12-01", date_fin: "2033-12-02" });
     const r1 = await request(app).post(`/api/cabinet/conges/${c.body.id}/annuler`).set(auth()).send({});
     expect(r1.status).toBe(409);
     const u = await creerUtilisateurRole("collaborateur");

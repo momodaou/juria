@@ -127,6 +127,7 @@ const CATALOGUE = [
   // menu pour un profil donné (voir cabinet.js).
   { code: "cabinet.consulter", module: "Administratif & RH", label: "Consulter l'équipe et les échéances RH", restreinte: true },
   { code: "cabinet.conge.demander", module: "Administratif & RH", label: "Demander un congé" },
+  { code: "cabinet.conge.saisir_pour_autrui", module: "Administratif & RH", label: "Saisir un congé au nom d'une autre personne", restreinte: true },
   { code: "cabinet.conge.decision", module: "Administratif & RH", label: "Valider / rejeter un congé", restreinte: true },
   { code: "cabinet.conge.notifier", module: "Administratif & RH", label: "Être averti par e-mail des demandes de congé" },
   { code: "cabinet.presence.pointer", module: "Administratif & RH", label: "Pointer (présence)" },

@@ -813,12 +813,16 @@ router.get("/detail/:type", async (req, res) => {
         if (!(await estAutorise(req.user.role, "cabinet.consulter", req.user.sub))) {
           return res.status(403).json({ error: "Accès refusé (fonctionnalité non autorisée pour ce rôle)" });
         }
+        // 01/12/2026 : le type de congé (maladie, maternité…) n'est communiqué qu'à qui décide des congés.
+        const voitType = await estAutorise(req.user.role, "cabinet.conge.decision", req.user.sub);
         const { rows } = await pool.query(
-          `SELECT u.prenom || ' ' || u.nom AS demandeur, c.type::text AS type,
+          `SELECT u.prenom || ' ' || u.nom AS demandeur,
+                  CASE WHEN $1::boolean OR c.utilisateur_id = $2::uuid THEN c.type::text END AS type,
                   c.date_debut, c.date_fin, c.cree_le::date AS soumis
            FROM conges c JOIN utilisateurs u ON u.id = c.utilisateur_id
            WHERE c.statut = 'demande'
-           ORDER BY c.date_debut ASC LIMIT 200`
+           ORDER BY c.date_debut ASC LIMIT 200`,
+          [voitType, req.user.sub]
         );
         return res.json(rows);
       }

@@ -117,7 +117,7 @@ describe("Régression — champs enum/UUID optionnels omis", () => {
     const res = await request(app)
       .post("/api/cabinet/conges")
       .set("Authorization", `Bearer ${token}`)
-      .send({ date_debut: "2026-12-01", date_fin: "2026-12-05" });
+      .send({ date_debut: "2031-12-01", date_fin: "2031-12-05" });
     expect(res.status).toBe(201);
   });
 });

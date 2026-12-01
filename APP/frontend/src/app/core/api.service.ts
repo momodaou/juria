@@ -1359,8 +1359,9 @@ export class ApiService {
     return this.http.post<any>(`${this.base}/api/cabinet/conges`, payload);
   }
   // 26/09/2026 — audit doublons, même patron que verifierDoublonClient.
-  verifierDoublonConge(dateDebut: string, dateFin: string): Observable<any[]> {
-    return this.http.get<any[]>(`${this.base}/api/cabinet/conges/verifier-doublon?date_debut=${dateDebut}&date_fin=${dateFin}`);
+  verifierDoublonConge(dateDebut: string, dateFin: string, utilisateurId?: string): Observable<any[]> {
+    const pour = utilisateurId ? `&utilisateur_id=${utilisateurId}` : '';
+    return this.http.get<any[]>(`${this.base}/api/cabinet/conges/verifier-doublon?date_debut=${dateDebut}&date_fin=${dateFin}${pour}`);
   }
   decisionConge(id: string, statut: 'approuve' | 'refuse', motif?: string): Observable<any> {
     return this.http.post<any>(`${this.base}/api/cabinet/conges/${id}/decision`, { statut, motif });

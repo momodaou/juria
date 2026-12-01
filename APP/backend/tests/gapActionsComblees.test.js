@@ -155,7 +155,7 @@ describe("Congés — DELETE /api/cabinet/conges/:id (retirer avant décision)",
     const creation = await request(app)
       .post("/api/cabinet/conges")
       .set("Authorization", `Bearer ${token}`)
-      .send({ type: "annuel", date_debut: "2026-12-01", date_fin: "2026-12-05" });
+      .send({ type: "annuel", date_debut: "2032-12-01", date_fin: "2032-12-05" });
     const suppr = await request(app).delete(`/api/cabinet/conges/${creation.body.id}`).set("Authorization", `Bearer ${token}`);
     expect(suppr.status).toBe(204);
   });
@@ -164,7 +164,7 @@ describe("Congés — DELETE /api/cabinet/conges/:id (retirer avant décision)",
     const creation = await request(app)
       .post("/api/cabinet/conges")
       .set("Authorization", `Bearer ${token}`)
-      .send({ type: "annuel", date_debut: "2026-12-10", date_fin: "2026-12-12" });
+      .send({ type: "annuel", date_debut: "2032-12-10", date_fin: "2032-12-12" });
     const autre = await creerUtilisateurRole("collaborateur");
     const suppr = await request(app).delete(`/api/cabinet/conges/${creation.body.id}`).set("Authorization", `Bearer ${autre.token}`);
     expect(suppr.status).toBe(403);
@@ -174,7 +174,7 @@ describe("Congés — DELETE /api/cabinet/conges/:id (retirer avant décision)",
     const creation = await request(app)
       .post("/api/cabinet/conges")
       .set("Authorization", `Bearer ${token}`)
-      .send({ type: "annuel", date_debut: "2026-12-15", date_fin: "2026-12-16" });
+      .send({ type: "annuel", date_debut: "2032-12-15", date_fin: "2032-12-16" });
     await pool.query("UPDATE conges SET statut = 'approuve' WHERE id = $1", [creation.body.id]);
     const suppr = await request(app).delete(`/api/cabinet/conges/${creation.body.id}`).set("Authorization", `Bearer ${token}`);
     expect(suppr.status).toBe(409);
