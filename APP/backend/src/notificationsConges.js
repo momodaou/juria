@@ -7,9 +7,12 @@
 //  - annulation d'un congé déjà approuvé → le demandeur et les mêmes destinataires que pour une demande.
 // Les envois sont « au mieux » : un échec n'empêche jamais l'action métier, il est seulement tracé au journal d'audit.
 // Confidentialité : pour un congé maladie, le motif n'est jamais repris dans l'e-mail.
+// 01/12/2026 : le type (maladie, maternité…) et le motif ne sont écrits qu'aux personnes qui décident des congés
+// et à la personne concernée ; les autres destinataires lisent seulement « congé ».
 const { pool } = require("./db");
 const mailer = require("./mailer");
 const { logAudit } = require("./audit");
+const { estAutorise } = require("./permissions");
 
 const TYPES = {
   annuel: "congé annuel", maladie: "congé maladie", maternite: "congé de maternité",
@@ -37,10 +40,11 @@ async function charger(congeId) {
 // Personnes autorisées à recevoir l'e-mail (permission de la Matrice), hors exclus.
 async function destinataires(exclureIds = []) {
   const { rows } = await pool.query(
-    `SELECT u.id, u.prenom, u.email FROM utilisateurs u
+    `SELECT u.id, u.prenom, u.email, u.role FROM utilisateurs u
      JOIN permissions_role pr ON pr.role = u.role AND pr.action_code = $1 AND pr.autorise = TRUE
      WHERE u.actif AND u.email IS NOT NULL AND u.email <> '' AND NOT (u.id = ANY($2::uuid[]))
      ORDER BY u.nom, u.prenom`, [CODE_NOTIFICATION, exclureIds.filter(Boolean)]);
+  for (const d of rows) d.decide = await estAutorise(d.role, "cabinet.conge.decision", d.id);
   return rows;
 }
 
@@ -104,17 +108,20 @@ async function notifierDemande(congeId, acteurId, { relance = false } = {}) {
     const chev = await chevauchements(c);
     const nom = `${c.prenom} ${c.nom}`;
     const periode = detailsPeriode(c);
-    const motif = motifVisible(c);
     const lignesChev = chev.map((x) => `${echapper(x.membre)} — ${jour(x.date_debut)} au ${jour(x.date_fin)} (${x.statut === "approuve" ? "approuvé" : "en attente"})`);
-    return await diffuser(liste, () => ({
-      sujet: `${relance ? "Rappel — " : ""}Demande de ${TYPES[c.type] || "congé"} — ${nom}`,
-      html: cadre(`${relance ? "Rappel : demande" : "Demande"} de ${TYPES[c.type] || "congé"} en attente`,
-        `<p><b>${echapper(nom)}</b> demande un ${echapper(TYPES[c.type] || "congé")} du <b>${echapper(periode)}</b>.</p>`
+    return await diffuser(liste, (d) => {
+      const libelle = d.decide ? TYPES[c.type] || "congé" : "congé";
+      const motif = d.decide ? motifVisible(c) : "";
+      return {
+      sujet: `${relance ? "Rappel — " : ""}Demande de ${libelle} — ${nom}`,
+      html: cadre(`${relance ? "Rappel : demande" : "Demande"} de ${libelle} en attente`,
+        `<p><b>${echapper(nom)}</b> demande un ${echapper(libelle)} du <b>${echapper(periode)}</b>.</p>`
         + (motif ? `<p>Motif : ${echapper(motif)}</p>` : "")
         + (lignesChev.length ? `<p style="color:#b45309"><b>À noter :</b> ${lignesChev.length} autre(s) membre(s) déjà absent(s) sur tout ou partie de ces dates :</p><ul>${lignesChev.map((l) => `<li>${l}</li>`).join("")}</ul>` : "<p>Aucun autre membre n'est absent sur ces dates.</p>")
         + `<p>La décision se prend dans JURIA (menu Administratif &amp; RH, section Congés), par une personne habilitée.</p>`, `${base()}/cabinet`),
-      texte: `${nom} demande un ${TYPES[c.type] || "congé"} du ${periode}.${motif ? ` Motif : ${motif}.` : ""}${chev.length ? ` Autres absences sur ces dates : ${chev.map((x) => x.membre).join(", ")}.` : ""} Décision dans JURIA (Administratif & RH › Congés).`,
-    }), relance ? "relance" : "demande", congeId, acteurId);
+      texte: `${nom} demande un ${libelle} du ${periode}.${motif ? ` Motif : ${motif}.` : ""}${chev.length ? ` Autres absences sur ces dates : ${chev.map((x) => x.membre).join(", ")}.` : ""} Décision dans JURIA (Administratif & RH › Congés).`,
+      };
+    }, relance ? "relance" : "demande", congeId, acteurId);
   } catch (e) { console.error("notifierDemande :", e.message); return vide; }
 }
 
@@ -145,13 +152,18 @@ async function notifierAnnulation(congeId, acteurId, motif) {
     if (!liste.length) return;
     const nom = `${c.prenom} ${c.nom}`;
     const periode = detailsPeriode(c);
-    await diffuser(liste, (d) => ({
+    await diffuser(liste, (d) => {
+      const complet = d.demandeur || d.decide;
+      const libelle = complet ? TYPES[c.type] || "congé" : "congé";
+      const raison = complet ? motif : "";
+      return {
       sujet: `Congé annulé — ${nom}`,
       html: cadre("Congé annulé",
-        `<p>${d.demandeur ? "Votre" : `Le`} ${echapper(TYPES[c.type] || "congé")}${d.demandeur ? "" : ` de <b>${echapper(nom)}</b>`} du <b>${echapper(periode)}</b> a été <b>annulé</b>${c.decideur ? ` par ${echapper(c.decideur)}` : ""}.</p>`
-        + (motif ? `<p>Motif : ${echapper(motif)}</p>` : ""), `${base()}/cabinet`),
-      texte: `${d.demandeur ? "Votre" : "Le"} ${TYPES[c.type] || "congé"}${d.demandeur ? "" : ` de ${nom}`} du ${periode} a été annulé.${motif ? ` Motif : ${motif}.` : ""}`,
-    }), "annulation", congeId, acteurId);
+        `<p>${d.demandeur ? "Votre" : `Le`} ${echapper(libelle)}${d.demandeur ? "" : ` de <b>${echapper(nom)}</b>`} du <b>${echapper(periode)}</b> a été <b>annulé</b>${c.decideur ? ` par ${echapper(c.decideur)}` : ""}.</p>`
+        + (raison ? `<p>Motif : ${echapper(raison)}</p>` : ""), `${base()}/cabinet`),
+      texte: `${d.demandeur ? "Votre" : "Le"} ${libelle}${d.demandeur ? "" : ` de ${nom}`} du ${periode} a été annulé.${raison ? ` Motif : ${raison}.` : ""}`,
+      };
+    }, "annulation", congeId, acteurId);
   } catch (e) { console.error("notifierAnnulation :", e.message); }
 }
 

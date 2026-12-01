@@ -9,6 +9,7 @@ const { pool } = require("../db");
 const { requireRole } = require("../auth");
 const { logAudit } = require("../audit");
 const { CATALOGUE, CODES_VALIDES } = require("../permissions");
+const { refusAction } = require("../rolesLimites");
 
 const router = express.Router();
 // Gestion des comptes/rôles/délégations : associé ou administrateur IT. La matrice de permissions ci-dessous (routes
@@ -28,14 +29,14 @@ const router = express.Router();
 // matrice, réglable à part).
 router.use(requireRole("associe", "admin_it"));
 
-// 13 statuts réels du cabinet (17/08/2026, complété après coup avec
-// associe_fondateur et la distinction avocat_stagiaire/stagiaire) — voir
-// CLAUDE.md pour le détail de chacun.
+// 14 statuts réels du cabinet (17/08/2026, complété après coup avec
+// associe_fondateur, la distinction avocat_stagiaire/stagiaire, puis
+// agent_liaison le 01/12/2026) — voir CLAUDE.md pour le détail de chacun.
 const ROLES_VALIDES = [
   "associe", "associe_fondateur", "of_counsel", "collaborateur",
   "avocat_stagiaire", "stagiaire", "juriste",
   "admin_general", "assistante", "comptable", "assistant_comptable",
-  "admin_it", "archiviste",
+  "admin_it", "archiviste", "agent_liaison",
 ];
 
 // Mot de passe temporaire lisible (12 caractères, sans caractères ambigus).
@@ -242,6 +243,11 @@ router.post("/delegations", async (req, res) => {
     return res.status(400).json({ error: "action_code invalide" });
   }
   try {
+    if (b.action_code) {
+      const { rows: [cible] } = await pool.query("SELECT role::text AS role FROM utilisateurs WHERE id = $1::uuid", [b.utilisateur_id]);
+      const refus = cible ? refusAction(cible.role, b.action_code) : null;
+      if (refus) return res.status(400).json({ error: refus });
+    }
     const { rows } = await pool.query(
       `INSERT INTO delegations_acces (utilisateur_id, accorde_par, portee, description, action_code, date_debut, date_fin, motif)
        VALUES ($1,$2,COALESCE($3::portee_delegation,'temporaire'),$4,$5,COALESCE($6,current_date),$7,$8)
@@ -347,6 +353,8 @@ router.put("/permissions", requireAssocieOuAdminIt, async (req, res) => {
   const { role, action_code, autorise } = req.body || {};
   if (!ROLES_VALIDES.includes(role)) return res.status(400).json({ error: "Rôle invalide" });
   if (!CODES_VALIDES.has(action_code)) return res.status(400).json({ error: "Action inconnue" });
+  const refus = autorise ? refusAction(role, action_code) : null;
+  if (refus) return res.status(400).json({ error: refus });
   try {
     const { rows } = await pool.query(
       `INSERT INTO permissions_role (role, action_code, autorise, maj_par, maj_le)

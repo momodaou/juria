@@ -1,5 +1,6 @@
 // JURIA — authentification (jeton JWT) et contrôle des rôles
 const jwt = require("jsonwebtoken");
+const { horsPerimetre, MESSAGE_PERIMETRE } = require("./rolesLimites");
 
 const SECRET = process.env.JWT_SECRET || "dev-secret-a-changer";
 
@@ -10,10 +11,11 @@ function authenticate(req, res, next) {
   if (!token) return res.status(401).json({ error: "Token manquant" });
   try {
     req.user = jwt.verify(token, SECRET);
-    next();
   } catch (e) {
     return res.status(401).json({ error: "Token invalide ou expiré" });
   }
+  if (horsPerimetre(req.user.role, req.originalUrl)) return res.status(403).json({ error: MESSAGE_PERIMETRE });
+  next();
 }
 
 // Middleware d'autorisation : requireRole('associe', 'comptable')

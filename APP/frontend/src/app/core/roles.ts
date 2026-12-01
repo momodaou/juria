@@ -1,4 +1,4 @@
-// JURIA — libellés des 13 statuts du personnel (20/09/2026).
+// JURIA — libellés des 14 statuts du personnel (20/09/2026, agent de liaison ajouté le 01/12/2026).
 // Jusqu'ici défini une seule fois, localement dans acces.component.ts
 // (utilisé pour les listes déroulantes et la Matrice des permissions) — la
 // valeur d'ENUM brute (ex. "admin_general") s'affichait telle quelle
@@ -25,6 +25,7 @@ export const ROLES: RoleInfo[] = [
   { code: 'assistant_comptable', libelle: 'Assistant comptable', court: 'Assist. comptable' },
   { code: 'admin_it', libelle: 'Administrateur IT', court: 'Admin. IT' },
   { code: 'archiviste', libelle: 'Archiviste', court: 'Archiviste' },
+  { code: 'agent_liaison', libelle: 'Agent de liaison', court: 'Agent liaison' },
 ];
 
 const PAR_CODE: Record<string, RoleInfo> = Object.fromEntries(ROLES.map((r) => [r.code, r]));
@@ -37,3 +38,7 @@ export function libelleRole(code: string | null | undefined, forme: 'complet' | 
   if (!r) return code;
   return forme === 'court' ? r.court : r.libelle;
 }
+
+// Rôles à périmètre fermé : mêmes limites que côté serveur (backend/src/rolesLimites.js) — écrans accessibles seuls.
+export const ROLES_LIMITES = ['agent_liaison'];
+export const ECRANS_ROLES_LIMITES = ['/cabinet', '/mon-compte'];

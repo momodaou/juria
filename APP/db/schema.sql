@@ -6366,3 +6366,14 @@ ON CONFLICT (role, action_code) DO NOTHING;
 -- 01/12/2026 — Congés, lot 0 : qui a saisi la demande pour une autre personne (NULL = le demandeur lui-même).
 -- =====================================================================
 ALTER TABLE conges ADD COLUMN IF NOT EXISTS saisi_par UUID REFERENCES utilisateurs(id) ON DELETE SET NULL;
+
+-- =====================================================================
+-- 01/12/2026 — Rôle « Agent de liaison » : ses congés et son pointage uniquement (périmètre fermé côté serveur,
+-- voir backend/src/rolesLimites.js). IMPORT 1/2 : valeur d'enum seule. Idempotent.
+-- =====================================================================
+ALTER TYPE role_utilisateur ADD VALUE IF NOT EXISTS 'agent_liaison';
+-- IMPORT 2/2 (après le 1/2) : ses droits.
+INSERT INTO permissions_role (role, action_code, autorise)
+SELECT 'agent_liaison'::role_utilisateur, a.action_code, a.action_code IN ('cabinet.conge.demander','cabinet.presence.pointer')
+FROM (SELECT DISTINCT action_code FROM permissions_role) AS a
+ON CONFLICT (role, action_code) DO UPDATE SET autorise = EXCLUDED.autorise;

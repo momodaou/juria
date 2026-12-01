@@ -11,6 +11,7 @@ const { envoyerEmail } = require("../mailer");
 const { saveObject } = require("../storage");
 const { filtreTypeFichier } = require("../uploadFilter");
 const { logAudit, diffChamps } = require("../audit");
+const { CODES_ROLES_LIMITES } = require("../rolesLimites");
 const router = express.Router();
 
 // 26/09/2026 — joindre le document de la décision (jugement/arrêt/
@@ -253,8 +254,9 @@ async function envoyerRoleParEmail(pool, role) {
     genererRolePdfBuffer(pool, role.id),
     chargerDonnees(pool, role.id),
   ]);
+  // Tout le personnel actif, sauf les comptes à périmètre fermé (agent de liaison).
   const { rows: destinataires } = await pool.query(
-    "SELECT email, prenom FROM utilisateurs WHERE actif ORDER BY prenom, nom"
+    "SELECT email, prenom FROM utilisateurs WHERE actif AND role::text <> ALL($1::text[]) ORDER BY prenom, nom", [CODES_ROLES_LIMITES]
   );
   const periode = `du ${formaterDate(role.semaine_debut)} au ${formaterDate(role.semaine_fin)}`;
   const resume = resumeHtml(donnees ? donnees.lignes : []);

@@ -15,7 +15,7 @@ import { Router } from '@angular/router';
     <header class="page-head">
       <div>
         <h1>Administratif &amp; RH</h1>
-        <p>Équipe, charge de travail, congés, pointage, échéances RH, obligations administratives.</p>
+        <p>{{ auth.limite ? 'Mes congés et mon pointage.' : 'Équipe, charge de travail, congés, pointage, échéances RH, obligations administratives.' }}</p>
       </div>
     </header>
 
@@ -298,6 +298,7 @@ import { Router } from '@angular/router';
       </section>
     }
 
+    @if (!auth.limite) {
     <section class="panel">
       <h3>Bulletins de paie (option légère — archivage indicatif)
         — {{ bulletinMembreId() ? nomMembre(bulletinMembreId()) : 'les miens' }}</h3>
@@ -339,6 +340,7 @@ import { Router } from '@angular/router';
         @if (erreurBulletin()) { <p class="err">{{ erreurBulletin() }}</p> }
       }
     </section>
+    }
   `,
   styles: [`
     .ok-msg{color:var(--green);font-size:var(--fs-base);margin:8px 0 0}
@@ -548,6 +550,12 @@ export class CabinetComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    // Compte à périmètre fermé : seuls les congés et le pointage lui sont ouverts.
+    if (this.auth.limite) {
+      this.chargerConges();
+      this.rechargerPointage();
+      return;
+    }
     this.chargerChemises();
     // Ouvert à tout le monde (GET /api/utilisateurs, aucune permission
     // requise) — voir le commentaire sur `membres` ci-dessus.

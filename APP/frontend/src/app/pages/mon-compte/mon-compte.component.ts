@@ -1,6 +1,7 @@
 import { Component, inject, signal, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
 import { libelleRole } from '../../core/roles';
 
 @Component({
@@ -27,6 +28,7 @@ import { libelleRole } from '../../core/roles';
       </section>
     }
 
+    @if (!auth.limite) {
     <section class="panel">
       <h3>Signature des actes</h3>
       <label>Titre (avocats)</label>
@@ -38,6 +40,7 @@ import { libelleRole } from '../../core/roles';
       @if (succesTitre()) { <p class="ok-msg">✓ Titre enregistré.</p> }
       @if (erreurTitre()) { <p class="err">{{ erreurTitre() }}</p> }
     </section>
+    }
 
     <section class="panel">
       <h3>Changer mon mot de passe</h3>
@@ -68,6 +71,7 @@ import { libelleRole } from '../../core/roles';
 })
 export class MonCompteComponent implements OnInit {
   private readonly api = inject(ApiService);
+  readonly auth = inject(AuthService);
   readonly libelleRole = libelleRole;
   readonly profil = signal<any | null>(null);
   readonly enCours = signal(false);

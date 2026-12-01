@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { MessagerieService, Conversation, Message } from '../../core/messagerie.service';
+import { ROLES_LIMITES } from '../../core/roles';
 
 @Component({
   selector: 'app-messagerie',
@@ -447,7 +448,7 @@ export class MessagerieComponent implements OnInit, OnDestroy {
   }
 
   private chargerUtilisateurs(): void {
-    this.api.utilisateurs(null).subscribe({ next: (u) => this.utilisateurs.set(u) });
+    this.api.utilisateurs(null).subscribe({ next: (u) => this.utilisateurs.set(u.filter((x: any) => !ROLES_LIMITES.includes(x.role))) });
   }
 
   titreAffiche(c: Conversation): string {

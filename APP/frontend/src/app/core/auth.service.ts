@@ -2,6 +2,7 @@ import { Injectable, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { ROLES_LIMITES } from './roles';
 
 export interface Utilisateur {
   id: string;
@@ -75,6 +76,17 @@ export class AuthService {
 
   get estConnecte(): boolean {
     return !!this.token;
+  }
+
+  /** Compte à périmètre fermé (agent de liaison). Lu dans le jeton : connu dès le chargement de la page,
+   * avant la réponse du profil. Sert à l'affichage seulement — c'est le serveur qui interdit. */
+  get limite(): boolean {
+    try {
+      const charge = this.token!.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      return ROLES_LIMITES.includes(JSON.parse(atob(charge)).role);
+    } catch {
+      return false;
+    }
   }
 
   logout(): void {

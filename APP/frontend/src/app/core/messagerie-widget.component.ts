@@ -5,6 +5,7 @@ import { Router, NavigationEnd } from '@angular/router';
 import { ApiService } from './api.service';
 import { AuthService } from './auth.service';
 import { MessagerieService, Conversation, Message } from './messagerie.service';
+import { ROLES_LIMITES } from './roles';
 
 // Widget flottant de messagerie (19/08/2026) — pour discuter en continu
 // sans quitter l'écran en cours, contrairement à l'écran dédié /messagerie
@@ -530,7 +531,7 @@ export class MessagerieWidgetComponent implements OnInit {
   }
 
   private chargerUtilisateurs(): void {
-    this.api.utilisateurs(null).subscribe({ next: (u) => this.utilisateurs.set(u) });
+    this.api.utilisateurs(null).subscribe({ next: (u) => this.utilisateurs.set(u.filter((x: any) => !ROLES_LIMITES.includes(x.role))) });
   }
 
   moi(): string | undefined {

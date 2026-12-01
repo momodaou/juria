@@ -7,6 +7,7 @@
 // de l'extérieur, reste neutre (texteBulle) : jamais de montant, de nom de client ni de contenu.
 const { pool } = require("./db");
 const bus = require("./messagerie-bus");
+const { CODES_ROLES_LIMITES } = require("./rolesLimites");
 
 // Catalogue : niveau par défaut, délai du repli par e-mail (en jours ouvrés × 24 h : voir heuresOuvrees), texte et lien.
 // repliHeures = null : jamais d'e-mail de repli pour ce type.
@@ -131,7 +132,8 @@ async function notifier({ type, destinataires, auteurId = null, charge = {}, ref
   try {
     const ids = [...new Set((destinataires || []).filter(Boolean))].filter((id) => id !== auteurId);
     if (!ids.length) return [];
-    const { rows: actifs } = await db.query("SELECT id FROM utilisateurs WHERE id = ANY($1::uuid[]) AND actif", [ids]);
+    const { rows: actifs } = await db.query(
+      "SELECT id FROM utilisateurs WHERE id = ANY($1::uuid[]) AND actif AND role::text <> ALL($2::text[])", [ids, CODES_ROLES_LIMITES]);
     const crees = [];
     const chargeFinale = { ...charge, ...(ref ? { ref: String(ref) } : {}) };
     for (const { id } of actifs) {
@@ -310,7 +312,9 @@ async function relancer({ cible, id, action, mot, user, ip, email = false, db = 
 async function envoyerEmailRelance(ids, texte, db = pool) {
   try {
     if (!(await emailsActifs(db))) return 0;
-    const { rows } = await db.query("SELECT email, prenom FROM utilisateurs WHERE actif AND id = ANY($1::uuid[]) AND email IS NOT NULL AND email <> ''", [ids]);
+    const { rows } = await db.query(
+      "SELECT email, prenom FROM utilisateurs WHERE actif AND id = ANY($1::uuid[]) AND role::text <> ALL($2::text[]) AND email IS NOT NULL AND email <> ''",
+      [ids, CODES_ROLES_LIMITES]);
     const mailer = require("./mailer");
     const base = process.env.FRONTEND_URL || "https://juria-web-552099340909.europe-west1.run.app";
     let n = 0;

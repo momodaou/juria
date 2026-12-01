@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard } from './core/auth.guard';
+import { authGuard, perimetreGuard } from './core/auth.guard';
 
 export const routes: Routes = [
   {
@@ -21,6 +21,7 @@ export const routes: Routes = [
   {
     path: '',
     canActivate: [authGuard],
+    canActivateChild: [perimetreGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'cockpit' },
       {

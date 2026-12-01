@@ -2,6 +2,7 @@ import { Component, inject, signal, OnInit } from '@angular/core';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { AuthService } from './core/auth.service';
+import { ECRANS_ROLES_LIMITES } from './core/roles';
 import { MessagerieService } from './core/messagerie.service';
 import { MessagerieWidgetComponent } from './core/messagerie-widget.component';
 import { NotificationsService } from './core/notifications.service';
@@ -68,7 +69,7 @@ interface NavBloc {
             </button>
           </div>
 
-          <app-notifications-cloche />
+          @if (!auth.limite) { <app-notifications-cloche /> }
 
           <nav>
             @for (bloc of blocsNav(); track $index) {
@@ -95,13 +96,17 @@ interface NavBloc {
           </button>
         </aside>
         <main class="main">
-          <app-notifications-banniere />
-          <app-export-print />
+          @if (!auth.limite) {
+            <app-notifications-banniere />
+            <app-export-print />
+          }
           <div id="vue-active"><router-outlet /></div>
         </main>
       </div>
-      <app-notifications-toasts />
-      <app-messagerie-widget />
+      @if (!auth.limite) {
+        <app-notifications-toasts />
+        <app-messagerie-widget />
+      }
       <app-document-preview />
     } @else {
       <router-outlet />
@@ -120,6 +125,7 @@ export class AppComponent implements OnInit {
   }
 
   estVisible(item: NavItem): boolean {
+    if (this.auth.limite && !ECRANS_ROLES_LIMITES.includes(item.path)) return false;
     const permis = !item.requiert || this.auth.peut(item.requiert) || !!item.ouvrePar?.some((c) => this.auth.peut(c));
     return permis && this.peutVoirRole(item);
   }
@@ -135,8 +141,10 @@ export class AppComponent implements OnInit {
   ngOnInit(): void {
     activerDefilementAuto(); // défilement vers les panneaux qui s'ouvrent (data-defiler, tr.edition)
     if (this.auth.estConnecte) {
-      this.messagerie.demarrer();
-      this.notifications.demarrer();
+      if (!this.auth.limite) {
+        this.messagerie.demarrer();
+        this.notifications.demarrer();
+      }
       this.auth.chargerProfil(); // permissions à jour après un rechargement de page
     }
   }

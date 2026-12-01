@@ -49,7 +49,8 @@ describe("Nouvelle demande de congé", () => {
     expect(vers(collab.email).length).toBe(0);
     expect(vers(collab2.email).length).toBe(0);
     const m = vers(adminGen.email)[0];
-    expect(m.subject).toMatch(/Demande de congé annuel — Collab Congé/);
+    expect(m.subject).toMatch(/Demande de congé — Collab Congé/); // elle ne décide pas : type non communiqué
+    expect(vers(associe.email)[0].subject).toMatch(/Demande de congé annuel — Collab Congé/);
     expect(m.html).toContain("05/01/2038 au 09/01/2038 (5 jours)");
     expect(m.html).toContain("/cabinet");
   });
@@ -70,7 +71,11 @@ describe("Nouvelle demande de congé", () => {
     spy.mockClear();
     await demande(collab, { type: "sans_solde", date_debut: "2038-04-06", date_fin: "2038-04-07", motif: "Voyage familial" });
     await attendre(() => vers(adminGen.email).length >= 1);
-    expect(vers(adminGen.email)[0].html).toContain("Voyage familial");
+    await attendre(() => vers(associe.email).length >= 1);
+    expect(vers(associe.email)[0].html).toContain("Voyage familial");
+    expect(vers(associe.email)[0].subject).toContain("congé sans solde");
+    expect(vers(adminGen.email)[0].html).not.toContain("Voyage familial");
+    expect(vers(adminGen.email)[0].subject + vers(adminGen.email)[0].html + vers(adminGen.email)[0].text).not.toContain("sans solde");
   });
 
   test("permission retirée dans la Matrice : plus d'e-mail pour ce rôle ; échec d'envoi : la demande est quand même enregistrée", async () => {
@@ -130,7 +135,7 @@ describe("Relance d'une demande restée sans réponse", () => {
     expect(ok.status).toBe(200);
     expect(ok.body.destinataires).toBeGreaterThanOrEqual(2);
     await attendre(() => vers(adminGen.email).length >= 1);
-    expect(vers(adminGen.email)[0].subject).toMatch(/^Rappel — Demande de congé annuel — Collab Congé/);
+    expect(vers(adminGen.email)[0].subject).toMatch(/^Rappel — Demande de congé — Collab Congé/);
     expect(vers(collab.email).length).toBe(0);
     // demande traitée : plus de relance
     await request(app).post(`/api/cabinet/conges/${id}/decision`).set(auth(associe)).send({ statut: "approuve" });

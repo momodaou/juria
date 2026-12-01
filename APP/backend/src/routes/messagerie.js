@@ -5,6 +5,7 @@ const express = require("express");
 const jwt = require("jsonwebtoken");
 const { pool } = require("../db");
 const { SECRET, authenticate } = require("../auth");
+const { horsPerimetre, CODES_ROLES_LIMITES, MESSAGE_PERIMETRE } = require("../rolesLimites");
 const { requirePermission } = require("../permissions");
 const { logAudit } = require("../audit");
 const bus = require("../messagerie-bus");
@@ -221,6 +222,9 @@ router.post("/conversations", requirePermission("messagerie.creer_conversation")
   const tousParticipants = [...new Set([req.user.sub, ...participants])];
   const client = await pool.connect();
   try {
+    const { rows: limites } = await client.query(
+      "SELECT 1 FROM utilisateurs WHERE id = ANY($1::uuid[]) AND role::text = ANY($2::text[]) LIMIT 1", [participants, CODES_ROLES_LIMITES]);
+    if (limites.length) return res.status(400).json({ error: "Une personne choisie n'a pas accès à la messagerie." });
     await client.query("BEGIN");
     const conv = await client.query(
       `INSERT INTO conversations (titre, dossier_id, cree_par) VALUES ($1,$2,$3) RETURNING id, titre, dossier_id, cree_le`,
@@ -428,6 +432,7 @@ router.get("/stream", (req, res) => {
   } catch (e) {
     return res.status(401).json({ error: "Jeton invalide ou expiré" });
   }
+  if (horsPerimetre(utilisateur.role, req.originalUrl)) return res.status(403).json({ error: MESSAGE_PERIMETRE });
 
   res.writeHead(200, {
     "Content-Type": "text/event-stream",

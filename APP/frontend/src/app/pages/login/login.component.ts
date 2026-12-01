@@ -54,8 +54,10 @@ export class LoginComponent {
     this.auth.login(this.email, this.motDePasse).subscribe({
       next: () => {
         this.chargement.set(false);
-        this.messagerie.demarrer();
-        this.notifications.demarrer();
+        if (!this.auth.limite) {
+          this.messagerie.demarrer();
+          this.notifications.demarrer();
+        }
         this.auth.chargerProfil();
         this.router.navigate(['/cockpit']);
       },
