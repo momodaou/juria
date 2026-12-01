@@ -89,6 +89,8 @@ Permissions : table `permissions_role` + catalogue statique `backend/src/permiss
 
 - **« Corriger » un paiement de facture (déployé le 29/11/2026 : API juria-00255-8qd, web juria-web-00344-scl)** : montant, date, moyen, références et frais corrigés en place (`factures.annuler`) ; total des paiements ≤ TTC, statut recalculé, rétrocessions non décaissées retirées si la facture n'est plus réglée, refus si déjà décaissée. Détail : `HISTORY.md` (29/11/2026).
 
+- **Congés, lot 0 (déployé le 01/12/2026 : API juria-00256-8fd, web juria-web-00347-f9s)** : saisie pour autrui réservée à `cabinet.conge.saisir_pour_autrui` (administration générale, colonne `conges.saisi_par`) ; approbation par associés + associé fondateur (admin IT retiré), jamais sa propre demande ; chevauchements refusés ; journal d'audit sans type ni motif ; le comptable peut demander. Salariés au Code du travail ; associés sans compteur ; stagiaire sans congés ; compteur = lot 1, sur demande. Détail : `HISTORY.md` (01/12/2026).
+
 ## Notes pour les futures sessions Claude
 - Avant toute action structurante, consigner l'entrée dans `HISTORY.md`.
 - Tenir ce fichier à jour **en le gardant court** : ajouter une ligne de résumé ici, le détail dans `HISTORY.md`. Si ce fichier dépasse ~100 000 caractères, le réduire à nouveau.
