@@ -91,7 +91,8 @@ async function diffuser(liste, construire, type, congeId, acteurId) {
 
 function detailsPeriode(c) {
   const n = nbJours(c.date_debut, c.date_fin);
-  return `${jour(c.date_debut)} au ${jour(c.date_fin)} (${n} jour${n > 1 ? "s" : ""})`;
+  const reprise = new Date(Date.parse(iso(c.date_fin)) + 86400000).toISOString().slice(0, 10);
+  return `${jour(c.date_debut)} au ${jour(c.date_fin)} inclus, reprise le ${jour(reprise)} (${n} jour${n > 1 ? "s" : ""})`;
 }
 function motifVisible(c) {
   return c.type !== "maladie" && c.motif ? String(c.motif).split(" — ")[0] : "";
@@ -108,7 +109,7 @@ async function notifierDemande(congeId, acteurId, { relance = false } = {}) {
     const chev = await chevauchements(c);
     const nom = `${c.prenom} ${c.nom}`;
     const periode = detailsPeriode(c);
-    const lignesChev = chev.map((x) => `${echapper(x.membre)} — ${jour(x.date_debut)} au ${jour(x.date_fin)} (${x.statut === "approuve" ? "approuvé" : "en attente"})`);
+    const lignesChev = chev.map((x) => `${echapper(x.membre)} — ${jour(x.date_debut)} au ${jour(x.date_fin)} inclus (${x.statut === "approuve" ? "approuvé" : "en attente"})`);
     return await diffuser(liste, (d) => {
       const libelle = d.decide ? TYPES[c.type] || "congé" : "congé";
       const motif = d.decide ? motifVisible(c) : "";

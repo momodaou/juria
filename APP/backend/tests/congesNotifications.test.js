@@ -51,7 +51,7 @@ describe("Nouvelle demande de congé", () => {
     const m = vers(adminGen.email)[0];
     expect(m.subject).toMatch(/Demande de congé — Collab Congé/); // elle ne décide pas : type non communiqué
     expect(vers(associe.email)[0].subject).toMatch(/Demande de congé annuel — Collab Congé/);
-    expect(m.html).toContain("05/01/2038 au 09/01/2038 (5 jours)");
+    expect(m.html).toContain("05/01/2038 au 09/01/2038 inclus, reprise le 10/01/2038 (5 jours)");
     expect(m.html).toContain("/cabinet");
   });
 

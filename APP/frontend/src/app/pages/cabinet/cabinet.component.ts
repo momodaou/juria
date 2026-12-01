@@ -125,18 +125,18 @@ import { Router } from '@angular/router';
             <option value="sans_solde">Sans solde</option><option value="autre">Autre</option>
           </select>
           <input class="sel" type="date" [(ngModel)]="nouveauConge.date_debut" name="debut" title="Premier jour de congé" />
-          <input class="sel" type="date" [(ngModel)]="nouveauConge.date_fin" name="fin" title="Dernier jour de congé" [min]="nouveauConge.date_debut || ''" />
+          <input class="sel" type="date" [(ngModel)]="nouveauConge.date_reprise" name="reprise" title="Reprise du travail : premier jour travaillé après le congé" [min]="lendemain(nouveauConge.date_debut)" />
           <button class="btn sm" (click)="demander()" [disabled]="joursSaisis() < 1 || ajoutCongeEnCours()">{{ ajoutCongeEnCours() ? 'Envoi…' : 'Demander' }}</button>
         </div>
         @if (joursSaisis() > 0) {
-          <p class="muted">Durée : <b>{{ joursSaisis() }} jour{{ joursSaisis() > 1 ? 's' : '' }} calendaire{{ joursSaisis() > 1 ? 's' : '' }}</b>, premier et dernier jours inclus, week-ends et jours fériés compris.</p>
-        } @else if (nouveauConge.date_debut && nouveauConge.date_fin) {
-          <p class="err">La date de fin précède la date de début.</p>
+          <p class="muted">Durée : <b>{{ joursSaisis() }} jour{{ joursSaisis() > 1 ? 's' : '' }} calendaire{{ joursSaisis() > 1 ? 's' : '' }}</b>, du jour du départ à la veille de la reprise, week-ends et jours fériés compris.</p>
+        } @else if (nouveauConge.date_debut && nouveauConge.date_reprise) {
+          <p class="err">La date de reprise doit être après la date de départ.</p>
         }
         @if (doublonsConge().length) {
           <div class="doublon">
             <b>⚠ Une demande refusée ou annulée existe déjà pour ces dates :</b>
-            @for (d of doublonsConge(); track d.id) { <p>{{ libelleTypeConge(d.type) }} — {{ d.date_debut | date:'dd/MM/yyyy' }} au {{ d.date_fin | date:'dd/MM/yyyy' }} ({{ libelleStatutConge(d.statut) }})</p> }
+            @for (d of doublonsConge(); track d.id) { <p>{{ libelleTypeConge(d.type) }} — {{ d.date_debut | date:'dd/MM/yyyy' }}, reprise le {{ reprise(d) | date:'dd/MM/yyyy' }} ({{ libelleStatutConge(d.statut) }})</p> }
             <div class="btns">
               <button class="btn ghost" (click)="doublonsConge.set([])">Annuler, je vérifie</button>
               <button class="btn" (click)="demanderQuandMeme()" [disabled]="ajoutCongeEnCours()">Demander quand même</button>
@@ -146,11 +146,11 @@ import { Router } from '@angular/router';
       }
       @if (conges().length) {
         <table>
-          <tr><th>Membre</th><th>Type</th><th>Du</th><th>Au</th><th>Jours</th><th>Statut</th><th></th></tr>
+          <tr><th>Membre</th><th>Type</th><th>Départ</th><th>Reprise</th><th>Jours</th><th>Statut</th><th></th></tr>
           @for (c of conges(); track c.id) {
             <tr>
               <td>{{ c.membre }}@if (c.saisi_par_nom) { <br /><small class="muted">saisi par {{ c.saisi_par_nom }}</small> }</td><td>{{ libelleTypeConge(c.type) }}</td>
-              <td>{{ c.date_debut | date:'dd/MM/yyyy' }}</td><td>{{ c.date_fin | date:'dd/MM/yyyy' }}</td><td>{{ c.nb_jours }}</td>
+              <td>{{ c.date_debut | date:'dd/MM/yyyy' }}</td><td>{{ reprise(c) | date:'dd/MM/yyyy' }}</td><td>{{ c.nb_jours }}</td>
               <td><span class="tag" [class.ok]="c.statut==='approuve'" [class.haute]="c.statut==='refuse'">{{ libelleStatutConge(c.statut) }}</span></td>
               <td><app-menu-actions [actions]="actionsPourConge(c)" /></td>
             </tr>
@@ -436,10 +436,17 @@ export class CabinetComponent implements OnInit {
 
   // Lot 0 des congés (01/12/2026) : durée affichée dès la saisie (0 si incomplète ou incohérente).
   joursSaisis(): number {
-    const { date_debut, date_fin } = this.nouveauConge;
-    if (!date_debut || !date_fin) return 0;
-    return Math.max(0, Math.round((Date.parse(date_fin) - Date.parse(date_debut)) / 86400000) + 1);
+    const { date_debut, date_reprise } = this.nouveauConge;
+    if (!date_debut || !date_reprise) return 0;
+    return Math.max(0, Math.round((Date.parse(date_reprise) - Date.parse(date_debut)) / 86400000));
   }
+  // Décompte des congés : du jour du départ à la veille de la reprise (décision du 01/12/2026). La base garde le dernier jour de congé.
+  private decaler(d: string | null | undefined, jours: number): string {
+    if (!d) return '';
+    return new Date(Date.parse(String(d).slice(0, 10)) + jours * 86400000).toISOString().slice(0, 10);
+  }
+  lendemain(d: string | null | undefined): string { return this.decaler(d, 1); }
+  reprise(c: any): Date | null { return c?.date_fin ? new Date(this.decaler(c.date_fin, 1)) : null; }
   // Personnes pour qui l'on peut saisir un congé (le serveur revérifie le statut).
   membresPourConge(): any[] {
     const moi = this.auth.utilisateur()?.id;
@@ -809,7 +816,7 @@ export class CabinetComponent implements OnInit {
   demander(): void {
     this.erreurConge.set('');
     this.doublonsConge.set([]);
-    this.api.verifierDoublonConge(this.nouveauConge.date_debut, this.nouveauConge.date_fin, this.nouveauConge.utilisateur_id).subscribe({
+    this.api.verifierDoublonConge(this.nouveauConge.date_debut, this.decaler(this.nouveauConge.date_reprise, -1), this.nouveauConge.utilisateur_id).subscribe({
       next: (d) => {
         // Un congé encore actif sur ces dates est refusé par le serveur : seul le cas refusé / annulé se confirme.
         const anciens = d.some((x) => x.statut === 'demande' || x.statut === 'approuve') ? [] : d;
@@ -826,7 +833,8 @@ export class CabinetComponent implements OnInit {
 
   private demanderReellement(): void {
     this.ajoutCongeEnCours.set(true);
-    this.api.demanderConge(this.nouveauConge).subscribe({
+    const { date_reprise, ...corps } = this.nouveauConge;
+    this.api.demanderConge({ ...corps, date_fin: this.decaler(date_reprise, -1) }).subscribe({
       next: () => {
         this.ajoutCongeEnCours.set(false);
         this.nouveauConge = { type: 'annuel' };
