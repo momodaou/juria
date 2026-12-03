@@ -111,6 +111,12 @@ import { Router } from '@angular/router';
 
     <section class="panel">
       <h3>Congés</h3>
+      @if (monSolde(); as m) {
+        @if (m.regle) {
+          <p class="solde">Mon solde de congés {{ m.annee }} : <b [class.neg-txt]="m.disponible < 0">{{ m.disponible }} jour{{ pluriel(m.disponible) }} disponible{{ pluriel(m.disponible) }}</b>
+            <span class="muted">(report {{ m.report }} + droit {{ m.acquis - m.report }} − approuvés {{ m.approuves }}@if (m.en_attente) { ; {{ m.en_attente }} en attente de décision })</span></p>
+        } @else { <p class="muted">Votre compteur de congés n'est pas encore réglé.</p> }
+      }
       @if (auth.peut('cabinet.conge.demander')) {
         <div class="upload">
           @if (auth.peut('cabinet.conge.saisir_pour_autrui')) {
@@ -130,6 +136,9 @@ import { Router } from '@angular/router';
         </div>
         @if (joursSaisis() > 0) {
           <p class="muted">Durée : <b>{{ joursSaisis() }} jour{{ joursSaisis() > 1 ? 's' : '' }} calendaire{{ joursSaisis() > 1 ? 's' : '' }}</b>, du jour du départ à la veille de la reprise, week-ends et jours fériés compris.</p>
+          @if (apresDemande(); as a) {
+            <p [class.muted]="a.reste >= 0" [class.err]="a.reste < 0">Solde après cette demande (demandes en attente comprises) : <b>{{ a.reste }} jour{{ pluriel(a.reste) }}</b>.@if (a.reste < 0) { La demande dépasse le solde ; elle reste possible et sera à apprécier par la personne qui décide. }</p>
+          }
         } @else if (nouveauConge.date_debut && nouveauConge.date_reprise) {
           <p class="err">La date de reprise doit être après la date de départ.</p>
         }
@@ -143,6 +152,39 @@ import { Router } from '@angular/router';
             </div>
           </div>
         }
+      }
+      @if (voitLesCompteurs()) {
+        <details class="compteurs">
+          <summary>Compteurs de congés du personnel ({{ soldes().length }})</summary>
+          <p class="muted">Seuls les congés annuels sont décomptés, à partir de la date indiquée pour chaque personne.</p>
+          <table>
+            <tr><th>Membre</th><th>Report</th><th>Droit annuel</th><th>Approuvés</th><th>En attente</th><th>Disponible</th><th>Compté depuis</th>@if (peutReglerCompteurs()) { <th></th> }</tr>
+            @for (s of soldes(); track s.utilisateur_id) {
+              <tr>
+                <td>{{ s.membre }}@if (s.note) { <br /><small class="muted">{{ s.note }}</small> }</td>
+                @if (s.regle) {
+                  <td>{{ s.report }}</td><td>{{ s.droit }}</td><td>{{ s.approuves }}</td><td>{{ s.en_attente }}</td>
+                  <td [class.neg]="s.disponible < 0"><b>{{ s.disponible }}</b> <small class="muted">({{ s.annee }})</small></td><td>{{ s.compter_depuis | date:'dd/MM/yyyy' }}</td>
+                } @else { <td colspan="6" class="muted">Non réglé</td> }
+                @if (peutReglerCompteurs()) { <td><button class="btn ghost sm" (click)="ouvrirReglage(s)">Régler</button></td> }
+              </tr>
+              @if (reglage()?.utilisateur_id === s.utilisateur_id) {
+                <tr><td colspan="8">
+                  <div class="upload reglage">
+                    <label>Report (jours)<input class="in" type="number" min="0" step="0.5" name="report" [(ngModel)]="formReglage.report_jours" /></label>
+                    <label>Droit annuel (jours)<input class="in" type="number" min="0" step="0.5" name="droit" [(ngModel)]="formReglage.droit_annuel" /></label>
+                    <label>Compter les départs à partir du<input class="in" type="date" name="depuis" [(ngModel)]="formReglage.compter_depuis" /></label>
+                    <label>Remarque<input class="in" name="noteCompteur" maxlength="300" [(ngModel)]="formReglage.note" /></label>
+                    <button class="btn sm" (click)="enregistrerReglage()">Enregistrer</button>
+                    <button class="btn ghost sm" (click)="reglage.set(null)">Annuler</button>
+                  </div>
+                  <p class="muted">Report : jours restant des années précédentes. Le droit annuel s'ajoute pour chaque année à partir de celle de la date indiquée.</p>
+                  @if (erreurReglage()) { <p class="err">{{ erreurReglage() }}</p> }
+                </td></tr>
+              }
+            }
+          </table>
+        </details>
       }
       @if (conges().length) {
         <table>
@@ -357,6 +399,11 @@ import { Router } from '@angular/router';
     .liste-reg{max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:8px 0}
     .ligne-reg{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:var(--fs-sm)}
     td.neg{color:#b13a36;font-weight:700}
+    .neg-txt{color:#b13a36}
+    .solde{font-size:var(--fs-base);margin:0 0 10px}
+    .compteurs{margin:0 0 14px}
+    .compteurs summary{cursor:pointer;font-weight:600;font-size:var(--fs-base)}
+    .reglage{margin:6px 0;align-items:flex-end}
   `],
 })
 export class CabinetComponent implements OnInit {
@@ -391,6 +438,12 @@ export class CabinetComponent implements OnInit {
   readonly ajoutCongeEnCours = signal(false);
   readonly doublonsConge = signal<any[]>([]);
   nouveauConge: any = { type: 'annuel' };
+  // Compteur de congés (lot 1, 03/12/2026).
+  readonly soldes = signal<any[]>([]);
+  readonly peutReglerCompteurs = signal(false);
+  readonly reglage = signal<any | null>(null);
+  readonly erreurReglage = signal('');
+  formReglage: any = {};
   nouveauBulletin: any = { mois: new Date().toISOString().slice(0, 8) + '01' };
 
   // Consultation du pointage/des bulletins d'un autre membre (27/09/2026,
@@ -451,6 +504,41 @@ export class CabinetComponent implements OnInit {
   membresPourConge(): any[] {
     const moi = this.auth.utilisateur()?.id;
     return this.membres().filter((m) => m.actif && m.id !== moi && m.role !== 'stagiaire');
+  }
+  pluriel(n: number): string { return Math.abs(n) >= 2 ? 's' : ''; }
+  monSolde(): any {
+    const moi = this.auth.utilisateur()?.id;
+    return this.soldes().find((s) => s.utilisateur_id === moi) ?? null;
+  }
+  voitLesCompteurs(): boolean {
+    return this.peutReglerCompteurs() || this.auth.peut('cabinet.conge.decision') || this.auth.peut('cabinet.conge.saisir_pour_autrui');
+  }
+  // Solde restant si la demande en cours de saisie est accordée (congé annuel d'une personne au compteur réglé).
+  apresDemande(): { reste: number } | null {
+    const { type, date_debut, utilisateur_id } = this.nouveauConge;
+    const s = this.soldes().find((x) => x.utilisateur_id === (utilisateur_id ?? this.auth.utilisateur()?.id));
+    if (type !== 'annuel' || !s?.regle || !date_debut || date_debut < s.compter_depuis) return null;
+    return { reste: s.disponible - s.en_attente - this.joursSaisis() };
+  }
+  chargerSoldes(): void {
+    this.api.soldesConges().subscribe({
+      next: (r) => { this.soldes.set(r.soldes); this.peutReglerCompteurs.set(r.peut_regler); },
+      error: () => {},
+    });
+  }
+  ouvrirReglage(s: any): void {
+    this.erreurReglage.set('');
+    this.formReglage = { report_jours: s.report ?? 0, droit_annuel: s.droit ?? 30, compter_depuis: s.compter_depuis ?? '2027-01-01', note: s.note ?? '' };
+    this.reglage.set(s);
+  }
+  enregistrerReglage(): void {
+    const s = this.reglage();
+    if (!s) return;
+    this.erreurReglage.set('');
+    this.api.reglerCompteurConges(s.utilisateur_id, this.formReglage).subscribe({
+      next: () => { this.reglage.set(null); this.chargerSoldes(); },
+      error: (e) => this.erreurReglage.set(e?.error?.error ?? 'Réglage impossible.'),
+    });
   }
   maDemandeADecider(): boolean {
     const moi = this.auth.utilisateur()?.id;
@@ -701,6 +789,7 @@ export class CabinetComponent implements OnInit {
   }
 
   chargerConges(): void {
+    this.chargerSoldes();
     this.api.conges().subscribe({ next: (c) => this.conges.set(c) });
   }
 

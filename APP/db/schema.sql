@@ -6377,3 +6377,21 @@ INSERT INTO permissions_role (role, action_code, autorise)
 SELECT 'agent_liaison'::role_utilisateur, a.action_code, a.action_code IN ('cabinet.conge.demander','cabinet.presence.pointer')
 FROM (SELECT DISTINCT action_code FROM permissions_role) AS a
 ON CONFLICT (role, action_code) DO UPDATE SET autorise = EXCLUDED.autorise;
+
+-- =====================================================================
+-- 03/12/2026 — Compteur de congés (lot 1) : report, droit annuel et date à partir de laquelle les départs sont comptés.
+-- Réglage réservé aux associés et à l'associé fondateur (ajustable dans la Matrice). Idempotent.
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS conges_compteurs (
+    utilisateur_id UUID PRIMARY KEY REFERENCES utilisateurs(id) ON DELETE CASCADE,
+    report_jours   NUMERIC(5,1) NOT NULL DEFAULT 0 CHECK (report_jours >= 0),
+    droit_annuel   NUMERIC(5,1) NOT NULL DEFAULT 30 CHECK (droit_annuel >= 0),
+    compter_depuis DATE NOT NULL,
+    note           TEXT,
+    maj_par        UUID REFERENCES utilisateurs(id) ON DELETE SET NULL,
+    maj_le         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO permissions_role (role, action_code, autorise)
+SELECT p.role, 'cabinet.conge.regler_soldes', p.role::text IN ('associe','associe_fondateur')
+FROM (SELECT DISTINCT role FROM permissions_role) AS p
+ON CONFLICT (role, action_code) DO NOTHING;

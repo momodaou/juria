@@ -1363,6 +1363,12 @@ export class ApiService {
     const pour = utilisateurId ? `&utilisateur_id=${utilisateurId}` : '';
     return this.http.get<any[]>(`${this.base}/api/cabinet/conges/verifier-doublon?date_debut=${dateDebut}&date_fin=${dateFin}${pour}`);
   }
+  soldesConges(): Observable<{ peut_regler: boolean; soldes: any[] }> {
+    return this.http.get<{ peut_regler: boolean; soldes: any[] }>(`${this.base}/api/cabinet/conges/soldes`);
+  }
+  reglerCompteurConges(utilisateurId: string, payload: any): Observable<any> {
+    return this.http.put(`${this.base}/api/cabinet/conges/soldes/${utilisateurId}`, payload);
+  }
   decisionConge(id: string, statut: 'approuve' | 'refuse', motif?: string): Observable<any> {
     return this.http.post<any>(`${this.base}/api/cabinet/conges/${id}/decision`, { statut, motif });
   }

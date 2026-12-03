@@ -139,6 +139,80 @@ router.get("/conges", async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Compteur de congés (lot 1, 03/12/2026) — Code du travail art. L.151 : 30 jours calendaires par an, année civile
+// (décision de l'utilisateur), reliquat reporté. Seul le congé « annuel » est décompté. Un compteur n'existe que
+// s'il a été réglé (report, droit annuel, date à partir de laquelle les départs sont comptés).
+const ROLES_SALARIES = ["collaborateur", "avocat_stagiaire", "juriste", "admin_general", "assistante", "comptable",
+  "assistant_comptable", "admin_it", "archiviste", "agent_liaison"];
+const ROLES_SANS_COMPTEUR = ["associe", "associe_fondateur", "stagiaire"];
+
+// GET /api/cabinet/conges/soldes — chacun voit le sien ; voir ceux des autres exige de décider, de saisir pour autrui
+// ou de régler les compteurs.
+router.get("/conges/soldes", async (req, res) => {
+  try {
+    const droit = (a) => estAutorise(req.user.role, a, req.user.sub);
+    const peutRegler = await droit("cabinet.conge.regler_soldes");
+    const peutTout = peutRegler || (await droit("cabinet.conge.decision")) || (await droit("cabinet.conge.saisir_pour_autrui"));
+    const { rows } = await pool.query(
+      `WITH base AS (
+         SELECT u.id, u.prenom || ' ' || u.nom AS membre, u.role, k.compter_depuis, k.note,
+                k.report_jours::float8 AS report, k.droit_annuel::float8 AS droit,
+                GREATEST(EXTRACT(YEAR FROM CURRENT_DATE), EXTRACT(YEAR FROM k.compter_depuis))::int AS annee
+         FROM utilisateurs u LEFT JOIN conges_compteurs k ON k.utilisateur_id = u.id
+         WHERE u.actif AND u.role::text <> ALL($3::text[])
+           AND (k.utilisateur_id IS NOT NULL OR u.role::text = ANY($4::text[]))
+           AND ($1::boolean OR u.id = $2::uuid)
+       )
+       SELECT b.id AS utilisateur_id, b.membre, b.role, b.compter_depuis::text AS compter_depuis, b.note,
+              b.report, b.droit, b.annee,
+              b.report + b.droit * (b.annee - EXTRACT(YEAR FROM b.compter_depuis)::int + 1) AS acquis,
+              COALESCE(SUM(c.date_fin - c.date_debut + 1) FILTER (WHERE c.statut = 'approuve'), 0)::int AS approuves,
+              COALESCE(SUM(c.date_fin - c.date_debut + 1) FILTER (WHERE c.statut = 'demande'), 0)::int AS en_attente
+       FROM base b
+       LEFT JOIN conges c ON c.utilisateur_id = b.id AND c.type = 'annuel' AND c.date_debut >= b.compter_depuis
+       GROUP BY b.id, b.membre, b.role, b.compter_depuis, b.note, b.report, b.droit, b.annee
+       ORDER BY b.membre`,
+      [peutTout, req.user.sub, ROLES_SANS_COMPTEUR, ROLES_SALARIES]);
+    res.json({
+      peut_regler: peutRegler,
+      soldes: rows.map((r) => ({ ...r, regle: r.compter_depuis !== null,
+        disponible: r.compter_depuis === null ? null : r.acquis - r.approuves })),
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+// PUT /api/cabinet/conges/soldes/:utilisateurId  { report_jours, droit_annuel, compter_depuis, note? }
+router.put("/conges/soldes/:utilisateurId", requirePermission("cabinet.conge.regler_soldes"), async (req, res) => {
+  const id = String(req.params.utilisateurId).toLowerCase();
+  const b = req.body || {};
+  const nombre = (v, max) => (v !== "" && v !== null && v !== undefined && Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= max && Number.isInteger(Number(v) * 2));
+  if (!FORMAT_UUID.test(id)) return res.status(400).json({ error: "Personne invalide." });
+  if (!nombre(b.report_jours, 120)) return res.status(400).json({ error: "Report invalide (de 0 à 120 jours, par demi-journée)." });
+  if (!nombre(b.droit_annuel, 90)) return res.status(400).json({ error: "Droit annuel invalide (de 0 à 90 jours, par demi-journée)." });
+  if (!dateValide(b.compter_depuis)) return res.status(400).json({ error: "Date de départ du compteur invalide." });
+  try {
+    const { rows: [m] } = await pool.query("SELECT role, prenom || ' ' || nom AS membre FROM utilisateurs WHERE id = $1::uuid", [id]);
+    if (!m) return res.status(404).json({ error: "Personne introuvable." });
+    if (ROLES_SANS_COMPTEUR.includes(m.role)) return res.status(400).json({ error: "Ce statut n'a pas de compteur de congés." });
+    await pool.query(
+      `INSERT INTO conges_compteurs (utilisateur_id, report_jours, droit_annuel, compter_depuis, note, maj_par, maj_le)
+       VALUES ($1::uuid, $2, $3, $4, $5, $6::uuid, now())
+       ON CONFLICT (utilisateur_id) DO UPDATE SET report_jours = $2, droit_annuel = $3, compter_depuis = $4,
+         note = $5, maj_par = $6::uuid, maj_le = now()`,
+      [id, Number(b.report_jours), Number(b.droit_annuel), b.compter_depuis, String(b.note || "").trim().slice(0, 300) || null, req.user.sub]);
+    await logAudit({ utilisateurId: req.user.sub, action: "regler_compteur_conges", entite: "conges_compteurs", entiteId: id, ip: req.ip,
+      details: { membre: m.membre, report_jours: Number(b.report_jours), droit_annuel: Number(b.droit_annuel), compter_depuis: b.compter_depuis } });
+    res.status(204).end();
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
 // GET /api/cabinet/conges/verifier-doublon?date_debut=&date_fin=&utilisateur_id=
 // (26/09/2026, audit doublons) — demandes déjà faites pour les mêmes dates par la même personne (défaut :
 // l'appelant). Même règle de visibilité que la liste : on n'apprend rien sur les congés d'autrui.
