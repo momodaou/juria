@@ -94,6 +94,8 @@ Permissions : table `permissions_role` + catalogue statique `backend/src/permiss
 
 - **Rôle agent de liaison + e-mail de congé sans type (déployé le 01/12/2026 : API juria-00257-m2k, web juria-web-00348-w5s)** : rôle `agent_liaison` à périmètre fermé ; type et motif de congé écrits seulement à qui décide et à la personne concernée. Détail : `HISTORY.md` (01/12/2026).
 
+- **Compteur de congés (déployé le 03/12/2026 : API juria-00259-sk8, web juria-web-00350-9kq)** : jours **calendaires** (30 par an, année civile), saisie par **date de reprise** ; table `conges_compteurs` (report, droit annuel, départ du compteur), réglage `cabinet.conge.regler_soldes` (associés + fondateur) ; seuls les congés annuels approuvés sont déduits, dépassement signalé sans blocage. Détail : `HISTORY.md` (01-03/12/2026).
+
 ## Notes pour les futures sessions Claude
 - Avant toute action structurante, consigner l'entrée dans `HISTORY.md`.
 - Tenir ce fichier à jour **en le gardant court** : ajouter une ligne de résumé ici, le détail dans `HISTORY.md`. Si ce fichier dépasse ~100 000 caractères, le réduire à nouveau.
