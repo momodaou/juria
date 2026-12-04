@@ -1016,6 +1016,9 @@ export class ApiService {
   syntheseDepenses(): Observable<any> { return this.http.get<any>(`${this.base}/api/depenses/synthese`); }
   // Débours décaissés, refacturables au client, pas encore rattachés à une
   // facture (voir "Facturer un dossier" dans l'écran Facturation).
+  restreindreFacture(id: string, restreinte: boolean, motif?: string): Observable<any> {
+    return this.http.post(`${this.base}/api/factures/${id}/restriction`, { restreinte, motif });
+  }
   depensesARefacturer(dossierId: string): Observable<any[]> {
     return this.http.get<any[]>(`${this.base}/api/factures/debours?dossier_id=${dossierId}`);
   }

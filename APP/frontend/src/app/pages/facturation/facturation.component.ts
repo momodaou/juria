@@ -380,9 +380,19 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
         <table>
           <tr><th class="nowrap">N°</th><th class="nowrap">Émise le</th><th>Client</th><th class="nowrap">Dossier</th><th>Mode</th><th>HT</th><th>TTC</th><th>Encaissé</th><th>Reliquat</th>@if (afficherContreValeur()) { <th>Contre-valeur FCFA</th> }<th>Statut</th><th></th></tr>
           @for (f of factures(); track f.id) {
+            @if (f.restreinte) {
+              <tr>
+                <td class="nowrap">{{ f.numero }}</td><td class="nowrap">{{ f.date_emission | date:'dd/MM/yyyy' }}</td><td>{{ f.client }}</td><td class="nowrap">{{ f.dossier_numero || '—' }}</td>
+                <td [attr.colspan]="afficherContreValeur() ? 8 : 7" class="muted">Facture à diffusion restreinte</td>
+              </tr>
+            } @else {
             <tr>
               <td class="nowrap">{{ f.numero }}@if (f.numero_origine) { <div class="origine" [title]="titreOrigine(f.numero_origine)">Orig. {{ f.numero_origine }}</div> }</td>
-              <td class="nowrap">{{ f.date_emission ? (f.date_emission | date:'dd/MM/yyyy') : '—' }}</td>
+              <td class="nowrap">{{ f.date_emission ? (f.date_emission | date:'dd/MM/yyyy') : '—' }}
+                @if (f.emise_par_nom) { <div class="muted trace">par {{ f.emise_par_nom }}</div> }
+                @if (f.modifiee_par_nom) { <div class="muted trace" [title]="'Dernière modification le ' + (f.modifiee_le | date:'dd/MM/yyyy HH:mm')">modifiée par {{ f.modifiee_par_nom }}</div> }
+                @if (f.diffusion_restreinte) { <div><span class="tag haute" [title]="f.restriction_motif || ''">Diffusion restreinte</span></div> }
+              </td>
               <td><a class="lien" [routerLink]="['/clients', f.client_id]">{{ f.client }}</a></td>
               <td class="nowrap">@if (f.dossier_id) { <a class="lien" [routerLink]="['/dossiers', f.dossier_id]">{{ f.dossier_numero }}</a> } @else { — }
                 @if (mentionProcedureUtile(f.procedure_rang, f.procedure_nature)) {
@@ -534,6 +544,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                 </td>
               </tr>
             }
+            }
           }
         </table>
         </div>
@@ -541,6 +552,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
     </section>
   `,
   styles: [`
+    .trace{font-size:var(--fs-xs);white-space:nowrap}
     .form label.case-integrale{flex-direction:row;align-items:center;gap:8px;flex-wrap:wrap;grid-column:1 / -1;margin-top:6px}
     span.case-integrale{display:flex;align-items:center;gap:6px;margin-top:4px;font-weight:400}
     .alerte-especes{background:#fffaf0;border:1px solid #f0dcae;border-radius:10px;padding:12px 16px;margin-bottom:14px}
@@ -879,7 +891,7 @@ export class FacturationComponent implements OnInit {
   enRetard(f: any): boolean {
     return (f.statut === 'emise' || f.statut === 'partielle') && !!f.date_echeance && new Date(f.date_echeance) < new Date(new Date().toDateString()) && f.reliquat > 0;
   }
-  readonly afficherContreValeur = computed(() => this.factures().some((f) => f.devise !== 'XOF'));
+  readonly afficherContreValeur = computed(() => this.factures().some((f) => !f.restreinte && f.devise !== 'XOF'));
   nbColonnes(): number { return this.afficherContreValeur() ? 12 : 11; }
 
   // Paiement du reste dû en une fois (avec le moyen choisi dans le panneau).
@@ -949,6 +961,20 @@ export class FacturationComponent implements OnInit {
     });
   }
 
+  // Diffusion restreinte (lot C, 04/12/2026) : motif obligatoire pour restreindre ; action tracée au journal d'audit.
+  basculerRestriction(f: any): void {
+    let motif = '';
+    if (!f.diffusion_restreinte) {
+      motif = (window.prompt(`Restreindre la diffusion de la facture ${f.numero}. Motif (obligatoire) :`) ?? '').trim();
+      if (!motif) return;
+    } else if (!window.confirm(`Rendre de nouveau la facture ${f.numero} visible comme les autres ?`)) return;
+    this.erreur.set('');
+    this.api.restreindreFacture(f.id, !f.diffusion_restreinte, motif).subscribe({
+      next: () => this.rafraichir(),
+      error: (e) => this.erreur.set(e?.error?.error ?? 'Action impossible.'),
+    });
+  }
+
   actionsPourFacture(f: any): ActionMenuItem[] {
     const items: ActionMenuItem[] = [
       { label: 'Aperçu', action: () => this.apercuPdf(f) },
@@ -967,6 +993,9 @@ export class FacturationComponent implements OnInit {
     // Rétrocessions des avocats apporteurs (13/11/2026) : une facture d'incident postérieur à une procédure préalable s'exclut ici.
     if (f.statut !== 'annulee' && this.auth.peut('retrocessions.creer')) {
       items.push({ label: f.retro_exclue ? 'Réintégrer dans la rétrocession' : 'Exclure de la rétrocession', action: () => this.basculerExclusionRetro(f) });
+    }
+    if (this.auth.peut('factures.restreindre')) {
+      items.push({ label: f.diffusion_restreinte ? 'Lever la diffusion restreinte' : 'Restreindre la diffusion', action: () => this.basculerRestriction(f) });
     }
     // 28/11/2026 — « Modifier » aussi pour qui ne peut corriger que la TVA (admin générale) ou le montant.
     if (this.peutModifierFacture()) {

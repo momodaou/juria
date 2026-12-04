@@ -99,6 +99,8 @@ const CATALOGUE = [
   { code: "honoraires.modifier", module: "Chrono & Facturation", label: "Modifier le montant convenu et le montant d'abonnement", restreinte: true },
   { code: "factures.consulter", module: "Chrono & Facturation", label: "Consulter les factures (liste, montants)", restreinte: true },
   { code: "factures.consulter_dossiers", module: "Chrono & Facturation", label: "Consulter les factures d'un dossier (sans les chiffres globaux du cabinet)", restreinte: true },
+  { code: "factures.restreindre", module: "Chrono & Facturation", label: "Restreindre la diffusion d'une facture (et lever la restriction)", restreinte: true },
+  { code: "factures.voir_restreintes", module: "Chrono & Facturation", label: "Voir les factures à diffusion restreinte", restreinte: true },
   { code: "temps.creer", module: "Chrono & Facturation", label: "Saisir du temps passé" },
   { code: "factures.creer", module: "Chrono & Facturation", label: "Émettre une facture" },
   { code: "factures.paiement.ajouter", module: "Chrono & Facturation", label: "Encaisser un paiement" },

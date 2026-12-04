@@ -2,6 +2,7 @@
 const express = require("express");
 const { pool } = require("../db");
 const { requirePermission, requireAnyPermission, estAutorise } = require("../permissions");
+const { voitRestreintes } = require("../honoraires");
 const { envoyerFacturePdf } = require("../facturePdf");
 const { logAudit, diffChamps } = require("../audit");
 const { declencherSansEchec } = require("../retrocessionsAuto");
@@ -99,6 +100,20 @@ router.get("/debours", requirePermission("factures.creer"), async (req, res) => 
   }
 });
 
+// Une facture à diffusion restreinte ne s'ouvre (PDF, paiements) que pour les personnes habilitées et son auteur.
+async function accesRestreint(req, res, next) {
+  try {
+    const { rows: [f] } = await pool.query("SELECT diffusion_restreinte, emise_par FROM factures WHERE id = $1", [req.params.id]);
+    if (f?.diffusion_restreinte && f.emise_par !== req.user.sub && !(await voitRestreintes(req.user))) {
+      return res.status(403).json({ error: "Facture à diffusion restreinte." });
+    }
+    next();
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+}
+
 router.get("/moyens-paiement", requirePermission("factures.consulter"), (req, res) => {
   res.json(MOYENS.map((m) => ({ code: m.code, libelle: m.libelle, famille: m.famille, frais: !!m.frais, champs: m.champs })));
 });
@@ -119,7 +134,8 @@ router.get("/especes-a-deposer", requirePermission("factures.consulter"), async 
               p.references_paiement->>'numero_recu' AS numero_recu,
               COALESCE(NULLIF(c.denomination, ''), c.prenom || ' ' || c.nom) AS client
        FROM paiements p JOIN factures f ON f.id = p.facture_id JOIN clients c ON c.id = f.client_id
-       WHERE p.depot_statut = 'en_attente' ORDER BY p.date_paiement, p.cree_le`
+       WHERE p.depot_statut = 'en_attente' AND ($1::boolean OR NOT f.diffusion_restreinte OR f.emise_par = $2::uuid) ORDER BY p.date_paiement, p.cree_le`,
+      [await voitRestreintes(req.user), req.user.sub]
     );
     res.json(rows);
   } catch (e) { console.error(e); res.status(500).json({ error: "Erreur serveur" }); }
@@ -153,8 +169,9 @@ router.get("/impayees", requirePermission("factures.consulter"), async (req, res
               COALESCE(NULLIF(c.denomination, ''), c.prenom || ' ' || c.nom) AS client,
               f.montant_ttc - COALESCE((SELECT SUM(montant) FROM paiements p WHERE p.facture_id = f.id),0) AS reste
        FROM factures f JOIN clients c ON c.id = f.client_id
-       WHERE f.statut IN ('emise','partielle','impayee')
-       ORDER BY f.date_echeance NULLS LAST`
+       WHERE f.statut IN ('emise','partielle','impayee') AND ($1::boolean OR NOT f.diffusion_restreinte OR f.emise_par = $2::uuid)
+       ORDER BY f.date_echeance NULLS LAST`,
+      [await voitRestreintes(req.user), req.user.sub]
     );
     res.json(rows);
   } catch (e) {
@@ -176,8 +193,10 @@ router.get("/encaissements", requirePermission("factures.consulter"), async (req
   if (fin) { params.push(fin); clauses.push(`p.date_paiement <= $${params.length}::date`); }
   if (client_id) { params.push(client_id); clauses.push(`f.client_id = $${params.length}::uuid`); }
   if (dossier_id) { params.push(dossier_id); clauses.push(`f.dossier_id = $${params.length}::uuid`); }
-  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   try {
+    params.push(await voitRestreintes(req.user), req.user.sub);
+    clauses.push(`($${params.length - 1}::boolean OR NOT f.diffusion_restreinte OR f.emise_par = $${params.length}::uuid)`);
+    const where = `WHERE ${clauses.join(" AND ")}`;
     const { rows } = await pool.query(
       `SELECT p.id, p.facture_id, f.numero AS facture_numero, f.client_id, f.dossier_id,
               d.numero AS dossier_numero, p.date_paiement, p.mode, p.montant, p.devise,
@@ -246,6 +265,9 @@ router.get("/", requireAnyPermission(["factures.consulter", "factures.consulter_
       `SELECT f.id, f.numero, f.objet, f.mode, f.montant_ht, f.taux_tva, f.montant_frais, f.montant_debours, f.montant_ttc, f.devise,
               f.taux_applique, f.montant_ttc_xof, f.statut, f.mention, f.mode_reglement, f.compte_reglement_id,
               f.date_emission, f.numero_origine, f.date_echeance, f.dossier_id, f.client_id, f.retro_exclue, f.avec_tva, f.motif_exoneration, ${procedureDe("f").select},
+              f.emise_par, f.diffusion_restreinte, f.restriction_motif,
+              (SELECT u.prenom || ' ' || u.nom FROM utilisateurs u WHERE u.id = f.emise_par) AS emise_par_nom,
+              f.cree_le, inter.nom AS modifiee_par_nom, inter.le AS modifiee_le,
               COALESCE(NULLIF(c.denomination, ''), c.prenom || ' ' || c.nom) AS client,
               d.numero AS dossier_numero,
               COALESCE((SELECT SUM(p.montant) FROM paiements p WHERE p.facture_id = f.id),0) AS encaisse,
@@ -254,6 +276,12 @@ router.get("/", requireAnyPermission(["factures.consulter", "factures.consulter_
        FROM factures f
        JOIN clients c ON c.id = f.client_id
        LEFT JOIN dossiers d ON d.id = f.dossier_id
+       LEFT JOIN LATERAL (
+         SELECT u.prenom || ' ' || u.nom AS nom, j.horodatage AS le
+         FROM journal_audit j JOIN utilisateurs u ON u.id = j.utilisateur_id
+         WHERE j.entite = 'factures' AND j.entite_id = f.id AND j.action IN ('modifier_facture', 'annuler_facture')
+         ORDER BY j.horodatage DESC LIMIT 1
+       ) inter ON TRUE
        ${procedureDe("f").join}
        ${where}
        ORDER BY f.cree_le DESC LIMIT 200`,
@@ -261,7 +289,17 @@ router.get("/", requireAnyPermission(["factures.consulter", "factures.consulter_
     );
     // Rétrocessions (13/11/2026) : l'indicateur « exclue de la rétrocession » n'est communiqué qu'aux profils concernés.
     if (!(await estAutorise(req.user.role, "retrocessions.consulter", req.user.sub))) rows.forEach((r) => { delete r.retro_exclue; });
-    res.json(rows);
+    if (await voitRestreintes(req.user)) return res.json(rows);
+    // Diffusion restreinte : une simple mention (numéro et date) ; sous un filtre d'état, la ligne disparaît pour ne rien révéler.
+    const filtreEtat = Boolean(statut || etat);
+    res.json(rows.flatMap((r) => {
+      if (r.diffusion_restreinte && r.emise_par !== req.user.sub) {
+        return filtreEtat ? [] : [{ id: r.id, numero: r.numero, date_emission: r.date_emission, client_id: r.client_id, client: r.client,
+          dossier_id: r.dossier_id, dossier_numero: r.dossier_numero, restreinte: true }];
+      }
+      const { restriction_motif, ...reste } = r;
+      return [reste];
+    }));
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Erreur serveur" });
@@ -523,16 +561,16 @@ router.post("/", requirePermission("factures.creer"), async (req, res) => {
           provision, devise, taux_applique, date_taux, taux_verrouille, montant_ttc_xof,
           libelle_principal, montant_frais, montant_debours, statut, date_emission, date_echeance,
           mode_reglement, compte_reglement_id, mention, objet, numero_origine, instance_id, retro_exclue, retro_exclue_motif,
-          avec_tva, motif_exoneration)
+          avec_tva, motif_exoneration, emise_par)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9,0),$10,$11,COALESCE($21::date, current_date),TRUE,$12,
-               $13,$14,$15,'emise',COALESCE($21::date, current_date),$16,$17,$18,$19,$20,$22,$23::uuid,$24,$25,$26,$27)
+               $13,$14,$15,'emise',COALESCE($21::date, current_date),$16,$17,$18,$19,$20,$22,$23::uuid,$24,$25,$26,$27,$28::uuid)
        RETURNING id, numero, numero_origine, date_emission::text AS date_emission, objet, montant_ht, montant_ttc, devise, taux_applique, montant_ttc_xof,
                  montant_frais, montant_debours, statut`,
       [numero, clientId, dossierId, b.mode, ht, tauxTva, tva, ttc, b.provision,
        devise, taux, ttcXof, libellePrincipal, frais, debours, b.date_echeance || null,
        b.mode_reglement || null, b.compte_reglement_id || null, b.mention || null, b.objet || null,
        emission.date, origine.numero, instanceId, retroExclue, retroExclue ? MOTIF_INCIDENT_AUTO : null,
-       avecTvaCreation, avecTvaCreation ? null : (String(b.motif_exoneration || "").trim() || null)]
+       avecTvaCreation, avecTvaCreation ? null : (String(b.motif_exoneration || "").trim() || null), req.user.sub]
     );
 
     // Acompte / provision reçu à l'émission (16/10/2026) : un premier
@@ -964,7 +1002,7 @@ router.put("/:id/paiements/:paiementId", requirePermission("factures.annuler"), 
 
 // GET /api/factures/:id/paiements — historique des règlements d'une facture
 // (25/09/2026 : jusqu'ici aucun écran ne listait les paiements enregistrés).
-router.get("/:id/paiements", requireAnyPermission(["factures.consulter", "factures.consulter_dossiers"]), async (req, res) => {
+router.get("/:id/paiements", requireAnyPermission(["factures.consulter", "factures.consulter_dossiers"]), accesRestreint, async (req, res) => {
   try {
     const { rows } = await pool.query(
       `SELECT p.id, p.montant, p.mode, p.date_paiement, p.reference, p.devise, p.cree_le,
@@ -1026,13 +1064,35 @@ router.delete("/:id/paiements/:paiementId", requirePermission("factures.annuler"
 // GET /api/factures/:id/pdf
 // Support « papier numérique » d'une facture — générée à la volée depuis
 // les données figées en base (voir facturePdf.js), pas persistée en GED.
-router.get("/:id/pdf", requireAnyPermission(["factures.consulter", "factures.consulter_dossiers"]), async (req, res) => {
+router.get("/:id/pdf", requireAnyPermission(["factures.consulter", "factures.consulter_dossiers"]), accesRestreint, async (req, res) => {
   try {
     const trouvee = await envoyerFacturePdf(pool, req.params.id, res);
     if (!trouvee) res.status(404).json({ error: "Facture introuvable" });
   } catch (e) {
     console.error(e);
     if (!res.headersSent) res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+// POST /api/factures/:id/restriction { restreinte, motif } — diffusion restreinte (lot C) : motif obligatoire, tracé.
+router.post("/:id/restriction", requirePermission("factures.restreindre"), async (req, res) => {
+  const restreinte = req.body?.restreinte === true;
+  const motif = String(req.body?.motif || "").trim().slice(0, 300);
+  if (restreinte && !motif) return res.status(400).json({ error: "Indiquez le motif de la restriction." });
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(404).json({ error: "Facture introuvable" });
+  try {
+    const { rows: [f] } = await pool.query(
+      `UPDATE factures SET diffusion_restreinte = $2::boolean, restriction_motif = $3,
+         restreinte_par = $4::uuid, restreinte_le = now()
+       WHERE id = $1::uuid RETURNING id, numero, diffusion_restreinte`,
+      [req.params.id, restreinte, restreinte ? motif : null, req.user.sub]);
+    if (!f) return res.status(404).json({ error: "Facture introuvable" });
+    await logAudit({ utilisateurId: req.user.sub, action: restreinte ? "restreindre_facture" : "lever_restriction_facture",
+      entite: "factures", entiteId: f.id, details: { numero: f.numero, motif: motif || null }, ip: req.ip });
+    res.json(f);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur" });
   }
 });
 

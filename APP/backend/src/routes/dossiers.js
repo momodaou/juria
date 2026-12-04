@@ -11,7 +11,7 @@ const { construireContexte, applatirContexte, fusionner } = require("./actes");
 const { SELECT_STATUT_FACTURATION, JOIN_STATUT_FACTURATION } = require("../facturationDiscipline");
 const { SELECT_INSTANCE_ACTUELLE, JOIN_INSTANCE_ACTUELLE, SELECT_PROCEDURE_AUDIENCE, JOIN_PROCEDURE_AUDIENCE } = require("../instanceActuelle");
 const { estDocumentVisible, chargerContexteDossier } = require("../confidentialiteDocuments");
-const { voitHonoraires, modifieHonoraires, montantChange } = require("../honoraires");
+const { voitHonoraires, modifieHonoraires, montantChange, voitRestreintes } = require("../honoraires");
 const { logAudit, diffChamps } = require("../audit");
 const { envoyerEmail } = require("../mailer");
 const { deduireChemise, ajusterChemiseDossier } = require("../stockChemises");
@@ -279,10 +279,22 @@ const JOIN_HONORAIRES = `
 // jusqu'ici — un dossier avec de vraies audiences déjà tenues pouvait être
 // supprimé sans avertissement, les perdant silencieusement comme les
 // autres tables de cette liste étaient déjà protégées de le faire.
+// Montant, par dossier, des factures à diffusion restreinte que cette personne ne voit pas.
+async function montantsRestreints(dossierIds, user) {
+  if (!dossierIds.length || (await voitRestreintes(user))) return new Map();
+  const { rows } = await pool.query(
+    `SELECT dossier_id, COALESCE(SUM(montant_ttc_xof), 0) AS total FROM factures
+     WHERE dossier_id = ANY($1::uuid[]) AND diffusion_restreinte AND statut <> 'annulee' AND emise_par IS DISTINCT FROM $2::uuid
+     GROUP BY dossier_id`, [dossierIds, user.sub]);
+  return new Map(rows.map((r) => [r.dossier_id, Number(r.total)]));
+}
+
 // 04/12/2026 — le total facturé ne part qu'aux personnes autorisées ; les autres gardent le statut (« Facturé »).
 async function masquerHonoraires(lignes, user) {
   const voit = await voitHonoraires(user);
-  return lignes.map((l) => ({ ...l, a_facture: Number(l.cumul_xof) > 0, cumul_xof: voit ? l.cumul_xof : null }));
+  const retraits = voit ? await montantsRestreints(lignes.map((l) => l.id), user) : new Map();
+  return lignes.map((l) => ({ ...l, a_facture: Number(l.cumul_xof) > 0,
+    cumul_xof: voit ? Number(l.cumul_xof) - (retraits.get(l.id) || 0) : null }));
 }
 
 const TABLES_ACTIVITE_DOSSIER = [
@@ -590,6 +602,9 @@ router.get("/:id", async (req, res) => {
       dossier.montant_convenu_xof = null;
       dossier.mode_honoraires_precision = null;
       dossier.cumul_xof = null;
+    } else {
+      const retraits = await montantsRestreints([dossier.id], req.user);
+      if (retraits.size) dossier.cumul_xof = Number(dossier.cumul_xof) - retraits.get(dossier.id);
     }
 
     // Traçabilité procédurale (09/10/2026) : "dernière modification" visible

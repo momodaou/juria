@@ -6435,3 +6435,24 @@ INSERT INTO permissions_role (role, action_code, autorise) VALUES
   ('stagiaire','factures.creer',FALSE),
   ('collaborateur','factures.paiement.ajouter',FALSE)
 ON CONFLICT (role, action_code) DO UPDATE SET autorise = EXCLUDED.autorise;
+
+-- =====================================================================
+-- 04/12/2026 — Confidentialité des honoraires, lot C : auteur de la facture et diffusion restreinte. Idempotent.
+-- =====================================================================
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS emise_par UUID REFERENCES utilisateurs(id) ON DELETE SET NULL;
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS diffusion_restreinte BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS restriction_motif TEXT;
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS restreinte_par UUID REFERENCES utilisateurs(id) ON DELETE SET NULL;
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS restreinte_le TIMESTAMPTZ;
+-- Factures déjà émises : auteur repris du journal d'audit.
+UPDATE factures f SET emise_par = j.utilisateur_id
+FROM journal_audit j
+WHERE f.emise_par IS NULL AND j.entite = 'factures' AND j.action = 'creer_facture' AND j.entite_id = f.id;
+INSERT INTO permissions_role (role, action_code, autorise)
+SELECT p.role, 'factures.restreindre', p.role::text IN ('associe','associe_fondateur')
+FROM (SELECT DISTINCT role FROM permissions_role) AS p
+ON CONFLICT (role, action_code) DO NOTHING;
+INSERT INTO permissions_role (role, action_code, autorise)
+SELECT p.role, 'factures.voir_restreintes', p.role::text IN ('associe','associe_fondateur','admin_general','comptable','assistant_comptable')
+FROM (SELECT DISTINCT role FROM permissions_role) AS p
+ON CONFLICT (role, action_code) DO NOTHING;

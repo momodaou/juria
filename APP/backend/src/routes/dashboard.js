@@ -802,10 +802,12 @@ router.get("/detail/:type", async (req, res) => {
            LEFT JOIN LATERAL (
              SELECT COALESCE(SUM(f.montant_ttc_xof), 0) AS cumul_xof
              FROM factures f WHERE f.dossier_id = d.id AND f.statut <> 'annulee'
+               AND ($1::boolean OR NOT f.diffusion_restreinte)
            ) fh ON true
            WHERE d.statut IN ('ouvert','en_cours') AND d.pro_bono
              AND fh.cumul_xof < p.frais_procedure_pro_bono_min_xof
-           ORDER BY fh.cumul_xof ASC LIMIT 200`
+           ORDER BY fh.cumul_xof ASC LIMIT 200`,
+          [await estAutorise(req.user.role, "factures.voir_restreintes", req.user.sub)]
         );
         const voit = await estAutorise(req.user.role, "honoraires.consulter", req.user.sub);
         return res.json(voit ? rows : rows.map((r) => ({ ...r, frais: null })));

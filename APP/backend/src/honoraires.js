@@ -17,4 +17,8 @@ const documentHonoraires = ({ nom, code, corps }) =>
 const montantChange = (saisi, actuel) =>
   saisi !== undefined && saisi !== null && saisi !== "" && (actuel === null || actuel === undefined || Number(saisi) !== Number(actuel));
 
-module.exports = { voitHonoraires, modifieHonoraires, documentHonoraires, montantChange };
+// Facture à diffusion restreinte (lot C) : visible des personnes habilitées et de son auteur ; pour les autres, ni
+// montant ni détail, et son montant sort des totaux qu'ils voient.
+const voitRestreintes = (user) => estAutorise(user.role, "factures.voir_restreintes", user.sub);
+
+module.exports = { voitHonoraires, modifieHonoraires, documentHonoraires, montantChange, voitRestreintes };
