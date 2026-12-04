@@ -1017,7 +1017,7 @@ export class ApiService {
   // Débours décaissés, refacturables au client, pas encore rattachés à une
   // facture (voir "Facturer un dossier" dans l'écran Facturation).
   depensesARefacturer(dossierId: string): Observable<any[]> {
-    return this.depenses({ dossier_id: dossierId, a_refacturer: true });
+    return this.http.get<any[]>(`${this.base}/api/factures/debours?dossier_id=${dossierId}`);
   }
   creerDepense(payload: any): Observable<any> {
     return this.http.post<any>(`${this.base}/api/depenses`, payload);

@@ -75,3 +75,22 @@ test("journal d'audit : montants masqués pour l'administrateur informatique", a
   expect(it.body[0].details.numero).toBeTruthy();
   expect(typeof as.body[0].details.montant_ttc).toBe("number");
 });
+
+test("débours à refacturer : visibles de qui facture, pour le dossier seulement et sans détail de règlement", async () => {
+  const { rows: [dep] } = await pool.query(
+    `INSERT INTO depenses (type, categorie, libelle, montant, date_depense, statut, refacturable_client, dossier_id, soumis_par)
+     SELECT 'ponctuelle'::type_depense, (enum_range(NULL::categorie_depense))[1], 'Frais avancés', 25000, current_date, 'decaissee', TRUE, $1::uuid, $2::uuid
+     RETURNING id`, [dossierId, U.associe.id]);
+  const url = `/api/factures/debours?dossier_id=${dossierId}`;
+  const r = await request(app).get(url).set(auth("collaborateur"));
+  expect(r.status).toBe(200);
+  expect(r.body.map((x) => x.id)).toEqual([dep.id]);
+  expect(Object.keys(r.body[0]).sort()).toEqual(["date_depense", "id", "libelle", "montant"]);
+  expect((await request(app).get(`/api/factures/debours?dossier_id=${autreDossier}`).set(auth("collaborateur"))).body).toEqual([]);
+  expect((await request(app).get("/api/factures/debours").set(auth("collaborateur"))).status).toBe(400);
+  for (const role of ["juriste", "assistante", "avocat_stagiaire"]) expect([role, (await request(app).get(url).set(auth(role))).status]).toEqual([role, 403]);
+  expect((await request(app).get("/api/depenses").set(auth("collaborateur"))).status).toBe(403);
+  const f = await emettre("collaborateur", { depense_ids: [dep.id] });
+  expect(f.status).toBe(201);
+  expect((await request(app).get(url).set(auth("collaborateur"))).body).toEqual([]);
+});

@@ -81,6 +81,24 @@ async function resoudreTauxChange(devise, tauxFourni, userId) {
 
 // GET /api/factures/moyens-paiement — catalogue des moyens d'encaissement et de
 // leurs références (20/10/2026), d'après lequel l'écran construit le formulaire.
+// GET /api/factures/debours?dossier_id= — frais avancés à refacturer sur CE dossier (04/12/2026) : qui émet des factures
+// doit les voir pour ne pas les oublier, sans avoir accès au reste des dépenses (ni moyen, ni compte, ni bénéficiaire).
+router.get("/debours", requirePermission("factures.creer"), async (req, res) => {
+  const { dossier_id } = req.query;
+  if (!/^[0-9a-f-]{36}$/i.test(String(dossier_id || ""))) return res.status(400).json({ error: "dossier_id requis" });
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, date_depense, libelle, montant FROM depenses
+       WHERE dossier_id = $1::uuid AND refacturable_client = TRUE AND statut = 'decaissee' AND facture_id IS NULL
+       ORDER BY date_depense DESC, cree_le DESC`,
+      [dossier_id]);
+    res.json(rows);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
 router.get("/moyens-paiement", requirePermission("factures.consulter"), (req, res) => {
   res.json(MOYENS.map((m) => ({ code: m.code, libelle: m.libelle, famille: m.famille, frais: !!m.frais, champs: m.champs })));
 });
