@@ -256,7 +256,7 @@ export class AppComponent implements OnInit {
     { path: '/plan-action', label: 'Tâches', icon: this.icons.planAction, requiert: 'taches.consulter', groupe: 'Production' },
     { path: '/assistant-ia', label: 'Assistant IA', icon: this.icons.assistantIa, requiert: 'ia.consulter', groupe: 'Production' },
 
-    { path: '/facturation', label: 'Facturation', icon: this.icons.facturation, requiert: 'factures.consulter', groupe: 'Finance' },
+    { path: '/facturation', label: 'Facturation', icon: this.icons.facturation, requiert: 'factures.consulter', ouvrePar: ['factures.consulter_dossiers', 'factures.creer'], groupe: 'Finance' },
     { path: '/depenses', label: 'Dépenses & caisse', icon: this.icons.depenses, requiert: 'depenses.consulter', groupe: 'Finance' },
     { path: '/fonds-tiers', label: 'Fonds de tiers', icon: this.icons.depenses, requiert: 'fonds_tiers.consulter', groupe: 'Finance' },
     { path: '/retrocessions', label: 'Rétrocessions', icon: this.icons.retrocessions, requiert: 'retrocessions.consulter', groupe: 'Finance' },

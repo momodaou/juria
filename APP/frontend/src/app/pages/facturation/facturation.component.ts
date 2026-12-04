@@ -20,7 +20,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
     <header class="page-head"><h1>Facturation</h1></header>
 
     @if (filtreDossierNumero()) {
-      <p class="filtre">Filtré sur le dossier <b>{{ filtreDossierNumero() }}</b> — <a class="lien" routerLink="." [queryParams]="{}">voir toutes les factures</a></p>
+      <p class="filtre">Filtré sur le dossier <b>{{ filtreDossierNumero() }}</b>@if (auth.peut('factures.consulter')) { — <a class="lien" routerLink="." [queryParams]="{}">voir toutes les factures</a> }</p>
     }
 
     <section class="panel">
@@ -136,7 +136,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
       <p class="desc">Sélectionne un dossier pour lister les temps facturables et les débours décaissés/refacturables pas encore rattachés à une facture, puis coche ce qui doit y figurer. Le montant est calculé automatiquement — uniquement en FCFA (temps et débours sont toujours enregistrés en XOF).</p>
       <div class="form">
         <label class="large">Dossier
-          <app-dossier-picker [valeur]="dossierTempsId || null" (valeurChange)="dossierTempsId = $event ?? ''; chargerTempsNonFactures()"></app-dossier-picker>
+          <app-dossier-picker [valeur]="dossierTempsId || null" (valeurChange)="choisirDossierTemps($event ?? '')"></app-dossier-picker>
         </label>
         <label>Mode
           <select [(ngModel)]="modeTemps" name="modeTemps">
@@ -218,6 +218,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
       }
     </section>
 
+    @if (auth.peut('factures.consulter')) {
     <section class="panel">
       <h3>Factures impayées</h3>
       @if (filtreRetard()) {
@@ -357,9 +358,11 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
         } @else { <p class="hint">Aucun encaissement pour ces critères.</p> }
       }
     </section>
+    }
 
     <section class="panel">
-      <h3>Toutes les factures</h3>
+      <h3>{{ auth.peut('factures.consulter') ? 'Toutes les factures' : 'Factures du dossier' }}</h3>
+      @if (!auth.peut('factures.consulter')) { <p class="muted">Seules les factures du dossier choisi s'affichent, avec les factures d'abonnement de son client : vérifiez-les avant d'en émettre une.</p> }
       <div class="form" style="margin-bottom:8px">
         <label>Afficher
           <select [ngModel]="etatFiltre()" (ngModelChange)="changerEtat($event)" name="etatFiltre">
@@ -694,10 +697,12 @@ export class FacturationComponent implements OnInit {
   ngOnInit(): void {
     // Comptes qui reçoivent un règlement : banque et mobile money (ni caisse ni anciens types).
     this.api.comptesBancaires().subscribe({ next: (c) => this.comptes.set(c.filter((x) => ['fonctionnement', 'carpa', 'mobile_money'].includes(x.type))), error: () => {} });
-    this.api.moyensPaiement().subscribe({ next: (m) => this.catalogue.set(m), error: () => {} });
-    this.api.comptesPourMoyen('especes').subscribe({ next: (c) => this.comptesDepot.set(c), error: () => {} });
-    this.chargerEspeces();
-    this.api.clientsAbonnements().subscribe({ next: (a) => this.abonnements.set(a), error: () => {} });
+    if (this.auth.peut('factures.consulter')) {
+      this.api.moyensPaiement().subscribe({ next: (m) => this.catalogue.set(m), error: () => {} });
+      this.api.comptesPourMoyen('especes').subscribe({ next: (c) => this.comptesDepot.set(c), error: () => {} });
+      this.chargerEspeces();
+      this.api.clientsAbonnements().subscribe({ next: (a) => this.abonnements.set(a), error: () => {} });
+    }
     this.api.listesValeurs('periodicite').subscribe({ next: (l) => this.periodicitesAbonnement.set(l) });
     const params = this.route.snapshot.queryParamMap;
     this.filtreDossierId.set(params.get('dossier'));
@@ -754,7 +759,21 @@ export class FacturationComponent implements OnInit {
   readonly etatFiltre = signal('');
   changerEtat(v: string): void { this.etatFiltre.set(v); this.rafraichir(); }
 
+  choisirDossierTemps(id: string): void {
+    this.dossierTempsId = id;
+    if (this.auth.peut('factures.consulter')) this.chargerTempsNonFactures();
+    else this.rafraichir();
+  }
+
   rafraichir(): void {
+    // Sans la consultation d'ensemble : les factures du seul dossier choisi, ni impayés ni encaissements ni registre.
+    if (!this.auth.peut('factures.consulter')) {
+      const choisi = (this.dossierId && this.dossierId !== '__autre__' ? this.dossierId : '') || this.dossierTempsId || this.filtreDossierId();
+      if (choisi) this.api.factures('', { dossier_id: choisi }).subscribe({ next: (f) => this.factures.set(f), error: () => this.factures.set([]) });
+      else this.factures.set([]);
+      if (this.dossierTempsId) this.chargerTempsNonFactures();
+      return;
+    }
     const dossierId = this.filtreDossierId();
     this.api.factures('', { ...(dossierId ? { dossier_id: dossierId } : {}), ...(this.etatFiltre() ? { etat: this.etatFiltre() } : {}) }).subscribe({ next: (f) => this.factures.set(f), error: () => {} });
     this.api.facturesImpayees().subscribe({ next: (f) => this.impayees.set(f), error: () => {} });
@@ -1019,6 +1038,7 @@ export class FacturationComponent implements OnInit {
     this.procedureFacture = '';
     this.proceduresDossier.set([]);
     if (d?.id) this.api.dossier(d.id).subscribe({ next: (x) => this.proceduresDossier.set(x.instances ?? []), error: () => {} });
+    if (!this.auth.peut('factures.consulter')) { this.dossierId = d?.id ?? ''; this.rafraichir(); }
   }
   readonly mentionProcedure = mentionProcedure;
   readonly mentionProcedureUtile = mentionProcedureUtile;

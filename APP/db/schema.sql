@@ -6415,3 +6415,23 @@ INSERT INTO permissions_role (role, action_code, autorise)
 SELECT p.role, 'honoraires.modifier', p.role::text IN ('associe','associe_fondateur','admin_general')
 FROM (SELECT DISTINCT role FROM permissions_role) AS p
 ON CONFLICT (role, action_code) DO NOTHING;
+
+-- =====================================================================
+-- 04/12/2026 — Confidentialité des honoraires, lot B : consultation des factures par dossier pour les avocats ;
+-- l'associé fondateur consulte et émet ; juristes, assistantes et avocats stagiaires n'émettent plus. Idempotent.
+-- =====================================================================
+INSERT INTO permissions_role (role, action_code, autorise)
+SELECT p.role, 'factures.consulter_dossiers',
+       p.role::text IN ('associe','associe_fondateur','collaborateur','avocat_stagiaire','admin_general','comptable','assistant_comptable')
+FROM (SELECT DISTINCT role FROM permissions_role) AS p
+ON CONFLICT (role, action_code) DO NOTHING;
+INSERT INTO permissions_role (role, action_code, autorise) VALUES
+  ('associe_fondateur','factures.consulter',TRUE),
+  ('associe_fondateur','factures.creer',TRUE),
+  ('collaborateur','factures.creer',TRUE),
+  ('juriste','factures.creer',FALSE),
+  ('assistante','factures.creer',FALSE),
+  ('avocat_stagiaire','factures.creer',FALSE),
+  ('stagiaire','factures.creer',FALSE),
+  ('collaborateur','factures.paiement.ajouter',FALSE)
+ON CONFLICT (role, action_code) DO UPDATE SET autorise = EXCLUDED.autorise;

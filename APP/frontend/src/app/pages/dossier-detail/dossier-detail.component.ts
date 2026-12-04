@@ -1522,7 +1522,7 @@ export class DossierDetailComponent implements OnInit {
   }>({ factures: null, depenses: null, retrocessions: null, courriers: null, taches: null });
 
   private chargerLiensRapides(dossierId: string): void {
-    if (this.auth.peut('factures.consulter')) {
+    if (this.auth.peut('factures.consulter') || this.auth.peut('factures.consulter_dossiers')) {
       this.api.factures('', { dossier_id: dossierId }).subscribe({
         next: (f) => this.compteursLiens.update((c) => ({ ...c, factures: f.length })),
         error: () => {},

@@ -193,7 +193,7 @@ router.get("/encaissements", requirePermission("factures.consulter"), async (req
   }
 });
 
-router.get("/", requirePermission("factures.consulter"), async (req, res) => {
+router.get("/", requireAnyPermission(["factures.consulter", "factures.consulter_dossiers"]), async (req, res) => {
   const { statut, dossier_id, client_id, etat } = req.query;
   const params = [];
   const clauses = [];
@@ -208,10 +208,22 @@ router.get("/", requirePermission("factures.consulter"), async (req, res) => {
   else if (etat === "partielle") clauses.push("f.statut = 'partielle'");
   else if (etat === "annulee") clauses.push("f.statut = 'annulee'");
   else if (etat === "en_retard") clauses.push(`f.statut IN ('emise','partielle') AND f.date_echeance < current_date AND f.montant_ttc - ${REGLE} > 0`);
-  if (dossier_id) { params.push(dossier_id); clauses.push(`f.dossier_id = $${params.length}`); }
-  if (client_id) { params.push(client_id); clauses.push(`f.client_id = $${params.length}`); }
-  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   try {
+    // 04/12/2026 — sans la consultation d'ensemble, un seul dossier à la fois : ses factures, plus les factures
+    // d'abonnement de son client (pour ne pas facturer deux fois). Jamais la liste du cabinet.
+    if (await estAutorise(req.user.role, "factures.consulter", req.user.sub)) {
+      if (dossier_id) { params.push(dossier_id); clauses.push(`f.dossier_id = $${params.length}`); }
+      if (client_id) { params.push(client_id); clauses.push(`f.client_id = $${params.length}`); }
+    } else {
+      if (!/^[0-9a-f-]{36}$/i.test(String(dossier_id || ""))) {
+        return res.status(403).json({ error: "Choisissez un dossier : seule la consultation par dossier vous est ouverte." });
+      }
+      params.push(dossier_id);
+      clauses.push(`(f.dossier_id = $${params.length}::uuid OR (f.dossier_id IS NULL AND f.client_id = (
+        SELECT cl.id FROM dossiers ds JOIN clients cl ON cl.id = ds.client_id
+        WHERE ds.id = $${params.length}::uuid AND cl.abonnement_periodicite IS NOT NULL)))`);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
     const { rows } = await pool.query(
       `SELECT f.id, f.numero, f.objet, f.mode, f.montant_ht, f.taux_tva, f.montant_frais, f.montant_debours, f.montant_ttc, f.devise,
               f.taux_applique, f.montant_ttc_xof, f.statut, f.mention, f.mode_reglement, f.compte_reglement_id,
@@ -316,6 +328,11 @@ router.post("/", requirePermission("factures.creer"), async (req, res) => {
   if (origine.erreur) return res.status(400).json({ error: origine.erreur });
   if (emission.date && b.date_echeance && String(b.date_echeance) < emission.date) {
     return res.status(400).json({ error: "L'échéance ne peut pas précéder la date d'émission." });
+  }
+  // 04/12/2026 — émettre n'autorise pas à encaisser : un acompte à l'émission exige le droit d'enregistrer un paiement.
+  if (b.acompte && (b.acompte.integral === true || Number(b.acompte.montant) > 0)
+      && !(await estAutorise(req.user.role, "factures.paiement.ajouter", req.user.sub))) {
+    return res.status(403).json({ error: "Vous pouvez émettre la facture, mais pas enregistrer de paiement." });
   }
   const client = await pool.connect();
   try {
@@ -929,7 +946,7 @@ router.put("/:id/paiements/:paiementId", requirePermission("factures.annuler"), 
 
 // GET /api/factures/:id/paiements — historique des règlements d'une facture
 // (25/09/2026 : jusqu'ici aucun écran ne listait les paiements enregistrés).
-router.get("/:id/paiements", requirePermission("factures.consulter"), async (req, res) => {
+router.get("/:id/paiements", requireAnyPermission(["factures.consulter", "factures.consulter_dossiers"]), async (req, res) => {
   try {
     const { rows } = await pool.query(
       `SELECT p.id, p.montant, p.mode, p.date_paiement, p.reference, p.devise, p.cree_le,
@@ -991,7 +1008,7 @@ router.delete("/:id/paiements/:paiementId", requirePermission("factures.annuler"
 // GET /api/factures/:id/pdf
 // Support « papier numérique » d'une facture — générée à la volée depuis
 // les données figées en base (voir facturePdf.js), pas persistée en GED.
-router.get("/:id/pdf", requirePermission("factures.consulter"), async (req, res) => {
+router.get("/:id/pdf", requireAnyPermission(["factures.consulter", "factures.consulter_dossiers"]), async (req, res) => {
   try {
     const trouvee = await envoyerFacturePdf(pool, req.params.id, res);
     if (!trouvee) res.status(404).json({ error: "Facture introuvable" });

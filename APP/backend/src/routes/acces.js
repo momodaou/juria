@@ -281,6 +281,17 @@ router.post("/delegations/:id/revoquer", async (req, res) => {
   }
 });
 
+const { voitHonoraires } = require("../honoraires");
+
+const ENTITES_HONORAIRES = ["factures", "paiements", "dossiers", "clients", "temps"];
+const CLE_MONTANT = /montant|honoraires_precision|acompte|taux_horaire|_ttc|_ht$|^ttc$|^ht$|frais|encaisse/i;
+const masquer = (v) => {
+  if (Array.isArray(v)) return v.map(masquer);
+  if (!v || typeof v !== "object") return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, CLE_MONTANT.test(k) && x !== null ? "masqué" : masquer(x)]));
+};
+const sansMontants = (ligne) => (ENTITES_HONORAIRES.includes(ligne.entite) ? { ...ligne, details: masquer(ligne.details) } : ligne);
+
 // GET /api/acces/audit?utilisateur_id=&entite=&action=&depuis=&jusqu_au=&limit=
 // Filtres étendus le 09/10/2026 (demande explicite de l'utilisateur :
 // pouvoir identifier au besoin, par le code d'un profil — mda/mdj/bco…,
@@ -313,7 +324,8 @@ router.get("/audit", async (req, res) => {
        ORDER BY j.horodatage DESC LIMIT $${params.length}`,
       params
     );
-    res.json(rows);
+    // 04/12/2026 — les montants d'honoraires et de factures ne se lisent pas par le journal.
+    res.json((await voitHonoraires(req.user)) ? rows : rows.map(sansMontants));
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Erreur serveur" });
