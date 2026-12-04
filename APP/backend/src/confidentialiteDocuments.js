@@ -25,13 +25,17 @@
 // Même principe de confidentialité PAR AFFECTATION (pas seulement par
 // rôle) que `dossiers.montant_convenu_xof` (05/09/2026, backend/src/routes/
 // dossiers.js) — réutilisé ici plutôt que réinventé.
+const { voitHonoraires } = require("./honoraires");
+
 const ROLES_DIRECTION = ["associe", "associe_fondateur", "admin_general", "admin_it"];
 
 // `contexteDossier` : { responsableId, intervenantIds: string[] } — infos du
 // dossier auquel le document appartient. `user` : req.user (sub, role).
 // `vueClient` : true pour l'aperçu Portail client, false pour la fiche
 // dossier interne.
-function estDocumentVisible(confidentialite, contexteDossier, user, vueClient) {
+function estDocumentVisible(confidentialite, contexteDossier, user, vueClient, contientHonoraires = false) {
+  // 04/12/2026 — un document qui porte des honoraires exige le droit de les voir, quel que soit son niveau.
+  if (contientHonoraires && !contexteDossier.voitHonoraires) return false;
   const niveau = confidentialite || "dossier";
   if (vueClient) return niveau === "dossier";
   if (niveau === "dossier" || niveau === "interne") return true;
@@ -46,12 +50,13 @@ function estDocumentVisible(confidentialite, contexteDossier, user, vueClient) {
 // Charge { responsableId, intervenantIds } pour un dossier — factorisé ici
 // pour être appelé identiquement par dossiers.js (liste) et documents.js
 // (téléchargement d'un document précis).
-async function chargerContexteDossier(pool, dossierId) {
+async function chargerContexteDossier(pool, dossierId, user) {
   const [{ rows: dossierRows }, { rows: intervRows }] = await Promise.all([
     pool.query("SELECT responsable_id FROM dossiers WHERE id = $1", [dossierId]),
     pool.query("SELECT utilisateur_id FROM dossier_intervenants WHERE dossier_id = $1", [dossierId]),
   ]);
   return {
+    voitHonoraires: user ? await voitHonoraires(user) : false,
     responsableId: dossierRows[0]?.responsable_id ?? null,
     intervenantIds: intervRows.map((r) => r.utilisateur_id),
   };

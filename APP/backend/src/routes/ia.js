@@ -1,3 +1,4 @@
+const { voitHonoraires } = require("../honoraires");
 // JURIA — Assistant IA juridique : résumé, chronologie, extraction de faits,
 // analyse contractuelle, traduction, comparaison de documents.
 // Toujours renvoyer a_valider = true : validation obligatoire par l'avocat,
@@ -10,16 +11,16 @@ const router = express.Router();
 
 // Résout le texte source à partir du corps de la requête : texte fourni
 // directement, ou récupéré depuis un document (OCR) / tous les documents d'un dossier.
-async function texteSource(b) {
+async function texteSource(b, avecHonoraires) {
   if (b.texte) return b.texte;
   if (b.document_id) {
-    const d = await pool.query("SELECT ocr_texte FROM documents WHERE id = $1", [b.document_id]);
+    const d = await pool.query("SELECT ocr_texte FROM documents WHERE id = $1 AND ($2::boolean OR NOT contient_honoraires)", [b.document_id, avecHonoraires]);
     return (d.rows[0] && d.rows[0].ocr_texte) || "";
   }
   if (b.dossier_id) {
     const d = await pool.query(
-      "SELECT string_agg(COALESCE(ocr_texte, ''), E'\\n') AS t FROM documents WHERE dossier_id = $1",
-      [b.dossier_id]
+      "SELECT string_agg(COALESCE(ocr_texte, ''), E'\\n') AS t FROM documents WHERE dossier_id = $1 AND ($2::boolean OR NOT contient_honoraires)",
+      [b.dossier_id, avecHonoraires]
     );
     return (d.rows[0] && d.rows[0].t) || "";
   }
@@ -31,7 +32,7 @@ const GARDE_FOU = "Termine impérativement par la mention : « Projet à valider
 // POST /api/ia/resume  { texte? , document_id? }
 router.post("/resume", requirePermission("ia.resume"), async (req, res) => {
   try {
-    const texte = await texteSource(req.body || {});
+    const texte = await texteSource(req.body || {}, await voitHonoraires(req.user));
     if (!texte) return res.status(400).json({ error: "Aucun texte à résumer (fournir « texte », un document ou un dossier avec OCR)." });
     const instruction =
       "Tu es un assistant juridique pour un cabinet d'avocats au Mali (droit national et OHADA). " +
@@ -47,7 +48,7 @@ router.post("/resume", requirePermission("ia.resume"), async (req, res) => {
 // POST /api/ia/chronologie  { texte? , dossier_id? }
 router.post("/chronologie", requirePermission("ia.chronologie"), async (req, res) => {
   try {
-    const texte = await texteSource(req.body || {});
+    const texte = await texteSource(req.body || {}, await voitHonoraires(req.user));
     if (!texte) return res.status(400).json({ error: "Aucun texte disponible pour la chronologie." });
     const instruction =
       "Tu es un assistant juridique. À partir du texte, dresse une chronologie des faits datés, " +
@@ -62,7 +63,7 @@ router.post("/chronologie", requirePermission("ia.chronologie"), async (req, res
 // POST /api/ia/extraction-faits  { texte?, document_id?, dossier_id? }
 router.post("/extraction-faits", requirePermission("ia.extraction_faits"), async (req, res) => {
   try {
-    const texte = await texteSource(req.body || {});
+    const texte = await texteSource(req.body || {}, await voitHonoraires(req.user));
     if (!texte) return res.status(400).json({ error: "Aucun texte disponible pour l'extraction." });
     const instruction =
       "Tu es un assistant juridique. Extrais du texte les faits juridiquement pertinents " +
@@ -78,7 +79,7 @@ router.post("/extraction-faits", requirePermission("ia.extraction_faits"), async
 // POST /api/ia/analyse-contrat  { texte?, document_id? }
 router.post("/analyse-contrat", requirePermission("ia.analyse_contrat"), async (req, res) => {
   try {
-    const texte = await texteSource(req.body || {});
+    const texte = await texteSource(req.body || {}, await voitHonoraires(req.user));
     if (!texte) return res.status(400).json({ error: "Aucun texte de contrat fourni." });
     const instruction =
       "Tu es un assistant juridique spécialisé en droit des contrats (OHADA/national, Mali). " +
@@ -97,7 +98,7 @@ router.post("/traduction", requirePermission("ia.traduction"), async (req, res) 
   const b = req.body || {};
   const langue = b.langue_cible || "anglais";
   try {
-    const texte = await texteSource(b);
+    const texte = await texteSource(b, await voitHonoraires(req.user));
     if (!texte) return res.status(400).json({ error: "Aucun texte à traduire." });
     const instruction =
       `Tu es un assistant juridique. Traduis fidèlement le texte suivant en ${langue}, ` +

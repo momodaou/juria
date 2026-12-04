@@ -20,6 +20,7 @@ const { logAudit } = require("../audit");
 const { envoyerActePdf } = require("../actePdf");
 const { envoyerActeDocx } = require("../acteDocx");
 const { estDocumentVisible, chargerContexteDossier } = require("../confidentialiteDocuments");
+const { voitHonoraires, documentHonoraires } = require("../honoraires");
 const {
   BALISES, A_COMPLETER, libelleStatutPartie, libelleDegre, fmtDate, ou, jointureEt,
   dateLongue, naissance, filiation, representant, identification, depuisClient, depuisPartie, CIVILITES,
@@ -38,9 +39,9 @@ const router = express.Router();
 // modifier ou changer le statut de n'importe quel document texte brut de
 // la GED, y compris un .txt téléversé en confidentialite='restreint'.
 // Factorisé ici plutôt que dupliqué 3 fois.
-async function verifierAccesDocument(dossierId, confidentialite, user) {
-  const contexte = await chargerContexteDossier(pool, dossierId);
-  return estDocumentVisible(confidentialite, contexte, user, false);
+async function verifierAccesDocument(dossierId, confidentialite, user, contientHonoraires) {
+  const contexte = await chargerContexteDossier(pool, dossierId, user);
+  return estDocumentVisible(confidentialite, contexte, user, false, contientHonoraires);
 }
 
 // GET /api/actes/modeles — modèles actifs ET validés, pour le sélecteur de génération (un modèle
@@ -401,6 +402,7 @@ router.post("/generer", requirePermission("actes.generer"), async (req, res) => 
       return res.status(404).json({ error: "Dossier introuvable" });
     }
 
+    let porteHonoraires = false;
     let texte, nom, categorie, courrierRef = null, courrierMeta = null, memoireAEnregistrer = {}, memoireAOublier = [];
     if (b.mode === "ia") {
       if (!b.instructions_ia) {
@@ -452,6 +454,11 @@ router.post("/generer", requirePermission("actes.generer"), async (req, res) => 
           objet: valeurs.objet || modele.nom,
         };
       }
+      porteHonoraires = documentHonoraires({ code: b.modele_code, nom: modele.nom, corps: modele.corps });
+      if (porteHonoraires && !(await voitHonoraires(req.user))) {
+        await client.query("ROLLBACK");
+        return res.status(403).json({ error: "Ce modèle reprend les honoraires : il est réservé aux personnes autorisées à les voir." });
+      }
       texte = fusionner(modele.corps, { ...applatirContexte(ctx), ...valeurs });
       nom = `${modele.nom} — ${ctx.dossier.numero}`;
       categorie = modele.categorie;
@@ -460,10 +467,10 @@ router.post("/generer", requirePermission("actes.generer"), async (req, res) => 
     const dest = `${b.dossier_id}/${Date.now()}_${nom}.txt`.replace(/\s+/g, "_");
     const chemin = await saveObject(Buffer.from(texte, "utf-8"), dest, "text/plain");
     const ins = await client.query(
-      `INSERT INTO documents (dossier_id, nom, categorie, statut, chemin_storage, type_mime, taille_octets, auteur_id, ocr_texte)
-       VALUES ($1,$2,$3,'brouillon',$4,'text/plain',$5,$6,$7)
+      `INSERT INTO documents (dossier_id, nom, categorie, statut, chemin_storage, type_mime, taille_octets, auteur_id, ocr_texte, contient_honoraires)
+       VALUES ($1,$2,$3,'brouillon',$4,'text/plain',$5,$6,$7,$8)
        RETURNING id, nom, categorie, statut, version, cree_le`,
-      [b.dossier_id, nom, categorie, chemin, Buffer.byteLength(texte, "utf-8"), req.user.sub, texte]
+      [b.dossier_id, nom, categorie, chemin, Buffer.byteLength(texte, "utf-8"), req.user.sub, texte, porteHonoraires]
     );
     if (courrierRef) {
       await client.query(
@@ -506,7 +513,7 @@ router.put("/:id", requirePermission("actes.generer"), async (req, res) => {
   try {
     const { rows: [doc] } = await pool.query("SELECT * FROM documents WHERE id = $1", [req.params.id]);
     if (!doc) return res.status(404).json({ error: "Acte introuvable" });
-    if (!(await verifierAccesDocument(doc.dossier_id, doc.confidentialite, req.user))) {
+    if (!(await verifierAccesDocument(doc.dossier_id, doc.confidentialite, req.user, doc.contient_honoraires))) {
       return res.status(403).json({ error: "Accès refusé (document à confidentialité restreinte)" });
     }
     if (doc.type_mime !== "text/plain") {
@@ -535,11 +542,11 @@ router.post("/:id/statut", requirePermission("actes.generer"), async (req, res) 
   if (!["brouillon", "valide"].includes(statut)) return res.status(400).json({ error: "statut invalide" });
   try {
     const { rows: [doc] } = await pool.query(
-      "SELECT dossier_id, confidentialite, type_mime FROM documents WHERE id = $1",
+      "SELECT dossier_id, confidentialite, contient_honoraires, type_mime FROM documents WHERE id = $1",
       [req.params.id]
     );
     if (!doc) return res.status(404).json({ error: "Acte introuvable" });
-    if (!(await verifierAccesDocument(doc.dossier_id, doc.confidentialite, req.user))) {
+    if (!(await verifierAccesDocument(doc.dossier_id, doc.confidentialite, req.user, doc.contient_honoraires))) {
       return res.status(403).json({ error: "Accès refusé (document à confidentialité restreinte)" });
     }
     if (doc.type_mime !== "text/plain") return res.status(404).json({ error: "Acte introuvable" });
@@ -561,11 +568,11 @@ router.post("/:id/statut", requirePermission("actes.generer"), async (req, res) 
 router.get("/:id/pdf", requirePermission("actes.consulter"), async (req, res) => {
   try {
     const { rows: [doc] } = await pool.query(
-      "SELECT dossier_id, confidentialite FROM documents WHERE id = $1",
+      "SELECT dossier_id, confidentialite, contient_honoraires FROM documents WHERE id = $1",
       [req.params.id]
     );
     if (!doc) return res.status(404).json({ error: "Acte introuvable" });
-    if (!(await verifierAccesDocument(doc.dossier_id, doc.confidentialite, req.user))) {
+    if (!(await verifierAccesDocument(doc.dossier_id, doc.confidentialite, req.user, doc.contient_honoraires))) {
       return res.status(403).json({ error: "Accès refusé (document à confidentialité restreinte)" });
     }
     const trouve = await envoyerActePdf(pool, req.params.id, res);
@@ -606,11 +613,11 @@ router.delete("/memoire/:dossierId", requirePermission("actes.generer"), async (
 router.get("/:id/docx", requirePermission("actes.consulter"), async (req, res) => {
   try {
     const { rows: [doc] } = await pool.query(
-      "SELECT dossier_id, confidentialite, type_mime FROM documents WHERE id = $1",
+      "SELECT dossier_id, confidentialite, contient_honoraires, type_mime FROM documents WHERE id = $1",
       [req.params.id]
     );
     if (!doc || doc.type_mime !== "text/plain") return res.status(404).json({ error: "Acte introuvable" });
-    if (!(await verifierAccesDocument(doc.dossier_id, doc.confidentialite, req.user))) {
+    if (!(await verifierAccesDocument(doc.dossier_id, doc.confidentialite, req.user, doc.contient_honoraires))) {
       return res.status(403).json({ error: "Accès refusé (document à confidentialité restreinte)" });
     }
     const trouve = await envoyerActeDocx(pool, req.params.id, res, enteteContentDisposition);

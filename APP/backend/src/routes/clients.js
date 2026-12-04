@@ -6,7 +6,7 @@ const multer = require("multer");
 const { pool } = require("../db");
 const { saveObject, readObject, deleteObject, FichierIntrouvableError, enteteContentDisposition } = require("../storage");
 const { filtreTypeFichier } = require("../uploadFilter");
-const { requirePermission, estAutorise } = require("../permissions");
+const { requirePermission, estAutorise, requireAnyPermission } = require("../permissions");
 const { logAudit, diffChamps } = require("../audit");
 const { deriverFormule } = require("../periodicite");
 const { PERIODICITES_ABONNEMENT, JOIN_ABONNEMENT_FACTURE, SELECT_ABONNEMENT_BRUT, calculerStatutAbonnement } = require("../abonnements");
@@ -23,6 +23,7 @@ const CHAMPS_IDENTITE_CLIENT = [
 ];
 
 const { CHAMPS_CLIENT, clausesMaj, selectChamps } = require("../identiteActes");
+const { voitHonoraires, modifieHonoraires, montantChange } = require("../honoraires");
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -199,7 +200,7 @@ router.get("/meta/abonnements", async (req, res) => {
 // clients.modifier (pas une nouvelle action dédiée) — configurer la
 // convention d'un client fait partie de l'édition de sa fiche, même
 // niveau que le statut KYC ou les liens déjà modifiables sous ce droit.
-router.put("/:id/abonnement", requirePermission("clients.modifier"), async (req, res) => {
+router.put("/:id/abonnement", requireAnyPermission(["clients.modifier", "honoraires.modifier"]), async (req, res) => {
   const b = req.body || {};
   const periodicite = b.abonnement_periodicite || null;
   const prochaineFacturation = b.abonnement_prochaine_facturation || null;
@@ -214,6 +215,13 @@ router.put("/:id/abonnement", requirePermission("clients.modifier"), async (req,
     if (periodicite != null) {
       ({ jourEcheance, moisEcheance } = deriverFormule(prochaineFacturation, periodicite));
     }
+    // 04/12/2026 — le montant (saisie, changement, ou suppression avec la convention) est réservé.
+    const { rows: [actuel] } = await pool.query("SELECT abonnement_montant_convenu_xof AS montant FROM clients WHERE id = $1", [req.params.id]);
+    const toucheMontant = montantChange(b.montant_convenu, actuel?.montant) || (periodicite == null && actuel?.montant != null);
+    if (toucheMontant && !(await modifieHonoraires(req.user))) {
+      return res.status(403).json({ error: "Seuls les associés et l'administration générale modifient le montant d'un abonnement." });
+    }
+    if (b.montant_convenu === "") b.montant_convenu = null;
     // ⚠️ $6 duplique $1 (periodicite) plutôt que de le réutiliser dans le
     // CASE WHEN ci-dessous — motif de bug déjà documenté sur ce projet
     // (CLAUDE.md) : un même paramètre réemployé dans un contexte non typé
@@ -251,6 +259,7 @@ router.put("/:id/abonnement", requirePermission("clients.modifier"), async (req,
       utilisateurId: req.user.sub, action: "modifier_abonnement_client", entite: "clients",
       entiteId: req.params.id, details: { abonnement_periodicite: periodicite, dossiers_rattaches: dossiersRattaches }, ip: req.ip,
     });
+    if (!(await voitHonoraires(req.user))) rows[0].abonnement_montant_convenu_xof = null;
     res.json({ ...rows[0], dossiers_rattaches: dossiersRattaches });
   } catch (e) {
     console.error(e);
@@ -276,6 +285,8 @@ router.get("/:id", async (req, res) => {
     // CLAUDE.md/HISTORY.md) : statut "à jour/en retard" dérivé, jamais
     // stocké, même mécanisme que GET /api/clients/meta/abonnements.
     Object.assign(cli.rows[0], calculerStatutAbonnement(cli.rows[0], new Date().toISOString().slice(0, 10)));
+    cli.rows[0].voit_honoraires = await voitHonoraires(req.user);
+    if (!cli.rows[0].voit_honoraires) cli.rows[0].abonnement_montant_convenu_xof = null;
 
     // Traçabilité procédurale (09/10/2026, voir CLAUDE.md « Traçabilité
     // procédurale », même patron que GET /api/dossiers/:id) : dernière

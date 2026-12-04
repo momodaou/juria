@@ -138,23 +138,27 @@ describe("Montant convenu — verrouillé aux modes forfait / consultation (abon
   });
 });
 
-describe("Confidentialité du montant convenu — responsable/intervenants + factures.consulter uniquement", () => {
-  test("masqué pour un collaborateur non affecté, visible pour le responsable, un intervenant et un compte factures.consulter", async () => {
+describe("Confidentialité du montant convenu — selon le droit « Voir les honoraires » (04/12/2026)", () => {
+  test("visible avec le droit (avocat même non affecté, comptable), masqué sans lui même pour un intervenant", async () => {
     const clientId = await creerClient();
     const associe = await creerUtilisateurRole("associe");
     const intervenant = await creerUtilisateurRole("collaborateur");
     const nonAffecte = await creerUtilisateurRole("collaborateur");
+    const sansDroit = await creerUtilisateurRole("juriste");
     const comptable = await creerUtilisateurRole("comptable");
 
     const creation = await creerDossier(token, {
       client_id: clientId, responsable_id: associe.id, mode_honoraires: "forfait", montant_convenu: 750000,
-      intervenants: [{ utilisateur_id: intervenant.id }],
+      intervenants: [{ utilisateur_id: intervenant.id }, { utilisateur_id: sansDroit.id }],
     });
     expect(creation.status).toBe(201);
     const id = creation.body.id;
 
     const vuParNonAffecte = await request(app).get(`/api/dossiers/${id}`).set("Authorization", `Bearer ${nonAffecte.token}`);
-    expect(vuParNonAffecte.body.montant_convenu_xof).toBeNull();
+    expect(Number(vuParNonAffecte.body.montant_convenu_xof)).toBe(750000);
+
+    const vuSansDroit = await request(app).get(`/api/dossiers/${id}`).set("Authorization", `Bearer ${sansDroit.token}`);
+    expect(vuSansDroit.body.montant_convenu_xof).toBeNull();
 
     const vuParResponsable = await request(app).get(`/api/dossiers/${id}`).set("Authorization", `Bearer ${associe.token}`);
     expect(Number(vuParResponsable.body.montant_convenu_xof)).toBe(750000);

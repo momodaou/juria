@@ -303,7 +303,7 @@ export class DossiersComponent implements OnInit {
   // Règles et seuils inchangés (voir facturationDiscipline.js) : seul l'affichage change.
   etatHonoraires(d: Dossier): { code: string; libelle: string; classe: '' | 'ok' | 'attente' | 'haute'; titre: string } | null {
     if (d.pro_bono) {
-      const seuil = `${Math.round(d.cumul_xof ?? 0).toLocaleString('fr-FR')} / ${Math.round(d.honoraires_seuil_xof ?? 0).toLocaleString('fr-FR')} FCFA`;
+      const seuil = d.cumul_xof === null ? '' : `${Math.round(d.cumul_xof ?? 0).toLocaleString('fr-FR')} / ${Math.round(d.honoraires_seuil_xof ?? 0).toLocaleString('fr-FR')} FCFA`;
       switch (d.statut_honoraires) {
         case 'atteint': return { code: 'pro_bono', libelle: 'Pro bono · seuil atteint', classe: 'ok', titre: seuil };
         case 'sous_seuil': return { code: 'pro_bono', libelle: 'Pro bono · sous le seuil', classe: 'attente', titre: seuil };
@@ -313,7 +313,7 @@ export class DossiersComponent implements OnInit {
     if (d.statut !== 'ouvert' && d.statut !== 'en_cours') return null;
     if (d.mode_honoraires === 'abonnement') return { code: 'abonnement', libelle: 'Abonnement', classe: '', titre: 'Convention-cadre : facturation au niveau du client' };
     if (d.mode_honoraires === 'success_fee') return { code: 'success_fee', libelle: 'Success fee', classe: '', titre: 'Honoraires de résultat : rien à facturer avant l’issue du dossier' };
-    if ((d.cumul_xof ?? 0) > 0) return { code: 'facture', libelle: 'Facturé', classe: 'ok', titre: `${Math.round(d.cumul_xof).toLocaleString('fr-FR')} FCFA facturés` };
+    if (d.a_facture) return { code: 'facture', libelle: 'Facturé', classe: 'ok', titre: d.cumul_xof === null ? 'Au moins une facture émise' : `${Math.round(d.cumul_xof ?? 0).toLocaleString('fr-FR')} FCFA facturés` };
     const jours = Math.floor((Date.now() - new Date(d.date_ouverture).getTime()) / 86400000);
     const titre = `Ouvert depuis ${jours} jour(s), aucune facture émise`;
     if (d.statut_facturation === 'toujours_pas') return { code: 'toujours_pas', libelle: 'Toujours pas facturé', classe: 'haute', titre };

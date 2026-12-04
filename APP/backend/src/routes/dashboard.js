@@ -807,7 +807,8 @@ router.get("/detail/:type", async (req, res) => {
              AND fh.cumul_xof < p.frais_procedure_pro_bono_min_xof
            ORDER BY fh.cumul_xof ASC LIMIT 200`
         );
-        return res.json(rows);
+        const voit = await estAutorise(req.user.role, "honoraires.consulter", req.user.sub);
+        return res.json(voit ? rows : rows.map((r) => ({ ...r, frais: null })));
       }
       case "conges": {
         if (!(await estAutorise(req.user.role, "cabinet.consulter", req.user.sub))) {

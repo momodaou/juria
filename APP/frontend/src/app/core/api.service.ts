@@ -133,7 +133,9 @@ export interface Dossier {
   code_matiere: string | null;
   couleur_chemise: string | null;
   date_ouverture: string;
-  cumul_xof: number;
+  cumul_xof: number | null; // null sans le droit « Voir les honoraires »
+  a_facture?: boolean;
+  voit_honoraires?: boolean;
   // null pour un dossier non pro bono — le seuil classique a été abandonné
   // le 18/08/2026, seul le volet pro bono reste suivi.
   honoraires_seuil_xof: number | null;

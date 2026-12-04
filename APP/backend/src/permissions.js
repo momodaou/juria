@@ -95,6 +95,8 @@ const CATALOGUE = [
   { code: "taches.statut.modifier", module: "Plan d'action", label: "Déplacer une tâche" },
   { code: "taches.valider", module: "Plan d'action", label: "Valider une tâche", restreinte: true },
 
+  { code: "honoraires.consulter", module: "Chrono & Facturation", label: "Voir les honoraires (montant convenu, abonnement, total facturé, lettre de mission)", restreinte: true },
+  { code: "honoraires.modifier", module: "Chrono & Facturation", label: "Modifier le montant convenu et le montant d'abonnement", restreinte: true },
   { code: "factures.consulter", module: "Chrono & Facturation", label: "Consulter les factures (liste, montants)", restreinte: true },
   { code: "temps.creer", module: "Chrono & Facturation", label: "Saisir du temps passé" },
   { code: "factures.creer", module: "Chrono & Facturation", label: "Émettre une facture" },

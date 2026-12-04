@@ -14,6 +14,7 @@ const upload = multer({
   limits: { fileSize: 30 * 1024 * 1024 }, // 30 Mo
   fileFilter: filtreTypeFichier,
 });
+const { voitHonoraires, documentHonoraires } = require("../honoraires");
 const router = express.Router();
 
 // POST /api/documents  (multipart/form-data)
@@ -36,11 +37,11 @@ router.post("/", requirePermission("documents.creer"), upload.single("fichier"),
     const ins = await pool.query(
       `INSERT INTO documents
          (dossier_id, nom, categorie, version, statut, confidentialite,
-          chemin_storage, type_mime, taille_octets, auteur_id)
-       VALUES ($1,$2,COALESCE($3::categorie_document,'autre'),$4,'brouillon',COALESCE($5::confidentialite,'dossier'),$6,$7,$8,$9)
+          chemin_storage, type_mime, taille_octets, auteur_id, contient_honoraires)
+       VALUES ($1,$2,COALESCE($3::categorie_document,'autre'),$4,'brouillon',COALESCE($5::confidentialite,'dossier'),$6,$7,$8,$9,$10)
        RETURNING id, nom, categorie, version, statut, confidentialite, cree_le`,
       [b.dossier_id, nom, b.categorie, version, b.confidentialite,
-       chemin, req.file.mimetype, req.file.size, req.user.sub]
+       chemin, req.file.mimetype, req.file.size, req.user.sub, documentHonoraires({ nom })]
     );
     res.status(201).json(ins.rows[0]);
   } catch (e) {
@@ -57,12 +58,12 @@ router.post("/", requirePermission("documents.creer"), upload.single("fichier"),
 router.get("/:id/download", async (req, res) => {
   try {
     const { rows } = await pool.query(
-      "SELECT nom, type_mime, chemin_storage, dossier_id, confidentialite FROM documents WHERE id = $1",
+      "SELECT nom, type_mime, chemin_storage, dossier_id, confidentialite, contient_honoraires FROM documents WHERE id = $1",
       [req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: "Document introuvable" });
-    const contexte = await chargerContexteDossier(pool, rows[0].dossier_id);
-    if (!estDocumentVisible(rows[0].confidentialite, contexte, req.user, false)) {
+    const contexte = await chargerContexteDossier(pool, rows[0].dossier_id, req.user);
+    if (!estDocumentVisible(rows[0].confidentialite, contexte, req.user, false, rows[0].contient_honoraires)) {
       return res.status(403).json({ error: "Accès refusé (document à confidentialité restreinte)" });
     }
     const buf = await readObject(rows[0].chemin_storage);
@@ -114,18 +115,18 @@ router.put("/:id/confidentialite", requirePermission("documents.creer"), async (
 router.put("/:id/nom", requirePermission("documents.creer"), async (req, res) => {
   try {
     const { rows } = await pool.query(
-      "SELECT id, dossier_id, nom, confidentialite FROM documents WHERE id = $1", [req.params.id]
+      "SELECT id, dossier_id, nom, confidentialite, contient_honoraires FROM documents WHERE id = $1", [req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: "Document introuvable" });
-    const ctx = await chargerContexteDossier(pool, rows[0].dossier_id);
-    if (!estDocumentVisible(rows[0].confidentialite, ctx, req.user, false)) {
+    const ctx = await chargerContexteDossier(pool, rows[0].dossier_id, req.user);
+    if (!estDocumentVisible(rows[0].confidentialite, ctx, req.user, false, rows[0].contient_honoraires)) {
       return res.status(403).json({ error: "Accès refusé (document à confidentialité restreinte)" });
     }
     const nom = nomAvecExtension(req.body?.nom, rows[0].nom);
     if (nom === rows[0].nom) return res.json({ id: rows[0].id, nom });
     const maj = await pool.query(
-      "UPDATE documents SET nom = $1, modifie_le = NOW(), modifie_par = $2 WHERE id = $3 RETURNING id, nom",
-      [nom, req.user.sub, req.params.id]
+      "UPDATE documents SET nom = $1, modifie_le = NOW(), modifie_par = $2, contient_honoraires = contient_honoraires OR $4::boolean WHERE id = $3 RETURNING id, nom",
+      [nom, req.user.sub, req.params.id, documentHonoraires({ nom })]
     );
     await logAudit({
       utilisateurId: req.user.sub, action: "document_renomme", entite: "document", entiteId: req.params.id,
@@ -152,8 +153,11 @@ router.put("/:id/nom", requirePermission("documents.creer"), async (req, res) =>
 // la création de cette route plutôt que reproduit.
 router.delete("/:id", requirePermission("documents.supprimer"), async (req, res) => {
   try {
-    const { rows } = await pool.query("SELECT chemin_storage FROM documents WHERE id = $1", [req.params.id]);
+    const { rows } = await pool.query("SELECT chemin_storage, contient_honoraires FROM documents WHERE id = $1", [req.params.id]);
     if (!rows[0]) return res.status(404).json({ error: "Document introuvable" });
+    if (rows[0].contient_honoraires && !(await voitHonoraires(req.user))) {
+      return res.status(403).json({ error: "Accès refusé (document portant des honoraires)" });
+    }
     await pool.query("DELETE FROM documents WHERE id = $1", [req.params.id]);
     await deleteObject(rows[0].chemin_storage);
     res.status(204).end();

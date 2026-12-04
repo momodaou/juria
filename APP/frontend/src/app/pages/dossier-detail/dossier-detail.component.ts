@@ -98,7 +98,7 @@ import { LIBELLES_DEGRE, numProcedure, mentionProcedure, mentionProcedureUtile, 
                 <a class="lien" [routerLink]="['/clients', d.client_id]">voir le détail de la facturation sur la fiche client</a>.
               </div>
             }
-            @if (d.lettre_mission_document_id) {
+            @if (d.lettre_mission_document_id && d.voit_honoraires) {
               <div class="montant-sens">
                 Lettre de mission —
                 <button type="button" class="lien" (click)="apercuLettreMission(d)">Aperçu</button> ·
@@ -391,7 +391,9 @@ import { LIBELLES_DEGRE, numProcedure, mentionProcedure, mentionProcedureUtile, 
             @if (['forfait','consultation'].includes(edit.mode_honoraires)) {
               <div>
                 <label>Montant convenu avec le client (FCFA)</label>
-                <input class="in" type="number" min="0" [(ngModel)]="edit.montant_convenu" name="editMontantConvenu" />
+                @if (auth.peut('honoraires.modifier')) {
+                  <input class="in" type="number" min="0" [(ngModel)]="edit.montant_convenu" name="editMontantConvenu" />
+                } @else { <input class="in" disabled name="editMontantVerrouille" placeholder="Réservé aux associés" /> }
               </div>
             }
             <div>
@@ -440,7 +442,7 @@ import { LIBELLES_DEGRE, numProcedure, mentionProcedure, mentionProcedureUtile, 
       <section class="panel">
         <h3>Honoraires — pro bono</h3>
           <div class="meta">
-            <div><span>Cumul facturé</span><b>{{ d.cumul_xof | number }} FCFA</b></div>
+            @if (d.voit_honoraires) { <div><span>Cumul facturé</span><b>{{ d.cumul_xof | number }} FCFA</b></div> }
             <div><span>Seuil applicable</span><b>{{ d.honoraires_seuil_xof | number }} FCFA (frais de procédure pro bono)</b></div>
             <div>
               <span>Statut</span>

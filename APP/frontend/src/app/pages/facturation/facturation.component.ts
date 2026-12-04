@@ -289,7 +289,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                       </select>
                     </label>
                     <label>Montant convenu (FCFA, facultatif)
-                      <input class="in" type="number" min="0" [(ngModel)]="editAbonnement.montant_convenu" [name]="'edMontant' + a.client_id" />
+                      <input class="in" type="number" min="0" [(ngModel)]="editAbonnement.montant_convenu" [name]="'edMontant' + a.client_id" [disabled]="!auth.peut('honoraires.modifier')" />
                     </label>
                   </div>
                   <p class="hint">Ce repère se répète indéfiniment (pas d'année à choisir). Périodicité et jour de facturation doivent être renseignés ensemble (ou tous les deux laissés vides pour retirer la convention).</p>

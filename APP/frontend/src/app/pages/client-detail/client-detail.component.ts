@@ -162,7 +162,7 @@ import { ApporteursPanelComponent } from '../../core/apporteurs-panel.component'
         @if (c.abonnement_periodicite) {
           <div class="conv-info">
             <div><span>Périodicité</span><b>{{ libellePeriodicite(c.abonnement_periodicite) }}</b></div>
-            <div><span>Montant convenu</span><b>{{ c.abonnement_montant_convenu_xof ? (c.abonnement_montant_convenu_xof | number) + ' FCFA' : '—' }}</b></div>
+            @if (c.voit_honoraires) { <div><span>Montant convenu</span><b>{{ c.abonnement_montant_convenu_xof ? (c.abonnement_montant_convenu_xof | number) + ' FCFA' : '—' }}</b></div> }
             <div><span>Dernière facture</span><b>{{ c.abonnement_derniere_facture_le ? (c.abonnement_derniere_facture_le | date:'dd/MM/yyyy') : 'aucune facture encore liée' }}</b></div>
             <div>
               <span>Statut</span>
@@ -178,7 +178,7 @@ import { ApporteursPanelComponent } from '../../core/apporteurs-panel.component'
         } @else {
           <p class="muted">Ce client n'est pas sous convention-cadre — chaque dossier est facturé individuellement.</p>
         }
-        @if (auth.peut('clients.modifier')) {
+        @if (auth.peut('clients.modifier') || auth.peut('honoraires.modifier')) {
           @if (!modeEditionAbonnement()) {
             <button class="btn ghost" (click)="activerEditionAbonnement(c)">{{ c.abonnement_periodicite ? 'Modifier la convention' : 'Configurer une convention-cadre' }}</button>
           } @else {
@@ -208,7 +208,9 @@ import { ApporteursPanelComponent } from '../../core/apporteurs-panel.component'
               </div>
               <div class="col2">
                 <label>Montant convenu (FCFA, facultatif)</label>
-                <input class="in" type="number" min="0" [(ngModel)]="editAbonnement.montant_convenu" name="editAbonnementMontant" />
+                @if (auth.peut('honoraires.modifier')) {
+                  <input class="in" type="number" min="0" [(ngModel)]="editAbonnement.montant_convenu" name="editAbonnementMontant" />
+                } @else { <input class="in" disabled name="abonnementMontantVerrouille" placeholder="Réservé aux associés" /> }
               </div>
             </div>
             <p class="muted" style="margin:-6px 0 12px">

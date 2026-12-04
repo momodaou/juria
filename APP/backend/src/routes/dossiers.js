@@ -11,6 +11,7 @@ const { construireContexte, applatirContexte, fusionner } = require("./actes");
 const { SELECT_STATUT_FACTURATION, JOIN_STATUT_FACTURATION } = require("../facturationDiscipline");
 const { SELECT_INSTANCE_ACTUELLE, JOIN_INSTANCE_ACTUELLE, SELECT_PROCEDURE_AUDIENCE, JOIN_PROCEDURE_AUDIENCE } = require("../instanceActuelle");
 const { estDocumentVisible, chargerContexteDossier } = require("../confidentialiteDocuments");
+const { voitHonoraires, modifieHonoraires, montantChange } = require("../honoraires");
 const { logAudit, diffChamps } = require("../audit");
 const { envoyerEmail } = require("../mailer");
 const { deduireChemise, ajusterChemiseDossier } = require("../stockChemises");
@@ -97,8 +98,8 @@ async function genererLettreMissionAuto(dossierId, modeHonoraires, clientId, aut
     const dest = `${dossierId}/${Date.now()}_${nom}.txt`.replace(/\s+/g, "_");
     const chemin = await saveObject(Buffer.from(texte, "utf-8"), dest, "text/plain");
     const { rows: [doc] } = await pool.query(
-      `INSERT INTO documents (dossier_id, nom, categorie, statut, chemin_storage, type_mime, taille_octets, auteur_id, ocr_texte)
-       VALUES ($1,$2,$3,'brouillon',$4,'text/plain',$5,$6,$7)
+      `INSERT INTO documents (dossier_id, nom, categorie, statut, chemin_storage, type_mime, taille_octets, auteur_id, ocr_texte, contient_honoraires)
+       VALUES ($1,$2,$3,'brouillon',$4,'text/plain',$5,$6,$7,TRUE)
        RETURNING id`,
       [dossierId, nom, modele.categorie, chemin, Buffer.byteLength(texte, "utf-8"), auteurId, texte]
     );
@@ -278,6 +279,12 @@ const JOIN_HONORAIRES = `
 // jusqu'ici — un dossier avec de vraies audiences déjà tenues pouvait être
 // supprimé sans avertissement, les perdant silencieusement comme les
 // autres tables de cette liste étaient déjà protégées de le faire.
+// 04/12/2026 — le total facturé ne part qu'aux personnes autorisées ; les autres gardent le statut (« Facturé »).
+async function masquerHonoraires(lignes, user) {
+  const voit = await voitHonoraires(user);
+  return lignes.map((l) => ({ ...l, a_facture: Number(l.cumul_xof) > 0, cumul_xof: voit ? l.cumul_xof : null }));
+}
+
 const TABLES_ACTIVITE_DOSSIER = [
   "documents", "temps", "factures", "communications", "retrocessions", "evenements", "taches",
   "dossier_parties", "instances", "dossier_clients_additionnels", "audiences",
@@ -427,9 +434,9 @@ router.get("/", async (req, res) => {
     if (avec_total === "1") {
       const { rows: [t] } = await pool.query(
         `SELECT count(*)::int AS n FROM dossiers d JOIN clients c ON c.id = d.client_id JOIN utilisateurs u ON u.id = d.responsable_id ${where}`, params);
-      return res.json({ lignes: rows, total: t.n });
+      return res.json({ lignes: await masquerHonoraires(rows, req.user), total: t.n });
     }
-    res.json(rows);
+    res.json(await masquerHonoraires(rows, req.user));
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Erreur serveur" });
@@ -575,18 +582,15 @@ router.get("/:id", async (req, res) => {
        WHERE i.dossier_id = $1 ORDER BY i.date_debut NULLS LAST, i.cree_le`,
       [id]
     );
-    // Discipline de facturation — Bloc A : le montant convenu avec le
-    // client est confidentiel, visible seulement du cercle déjà réservé
-    // aux données chiffrées (factures.consulter) et des personnes
-    // effectivement affectées à CE dossier (responsable + intervenants) —
-    // masqué pour tout autre profil consultant la fiche. Première règle
-    // de ce type dans JURIA (jusqu'ici les permissions sont par rôle, pas
-    // par affectation à un dossier précis).
-    const affecte = d.rows[0].responsable_id === req.user.sub
-      || intervenants.rows.some((i) => i.utilisateur_id === req.user.sub);
-    const peutVoirMontant = affecte || (await estAutorise(req.user.role, "factures.consulter", req.user.sub));
-    const dossier = { ...d.rows[0] };
-    if (!peutVoirMontant) dossier.montant_convenu_xof = null;
+    // Confidentialité des honoraires (04/12/2026) : seul le droit « Voir les honoraires » ouvre le montant convenu,
+    // la précision libre du mode et le total facturé.
+    const voit = await voitHonoraires(req.user);
+    const dossier = { ...d.rows[0], a_facture: Number(d.rows[0].cumul_xof) > 0, voit_honoraires: voit };
+    if (!voit) {
+      dossier.montant_convenu_xof = null;
+      dossier.mode_honoraires_precision = null;
+      dossier.cumul_xof = null;
+    }
 
     // Traçabilité procédurale (09/10/2026) : "dernière modification" visible
     // par tout collaborateur ayant accès à la fiche — pas seulement le
@@ -843,12 +847,12 @@ router.get("/:id/documents", async (req, res) => {
   const vueClient = req.query.vue === "client";
   try {
     const { rows } = await pool.query(
-      `SELECT id, nom, categorie, version, statut, confidentialite, cree_le
+      `SELECT id, nom, categorie, version, statut, confidentialite, cree_le, contient_honoraires
        FROM documents WHERE dossier_id = $1 ORDER BY cree_le DESC`,
       [req.params.id]
     );
-    const contexte = await chargerContexteDossier(pool, req.params.id);
-    const visibles = rows.filter((d) => estDocumentVisible(d.confidentialite, contexte, req.user, vueClient));
+    const contexte = await chargerContexteDossier(pool, req.params.id, req.user);
+    const visibles = rows.filter((d) => estDocumentVisible(d.confidentialite, contexte, req.user, vueClient, d.contient_honoraires));
     res.json(visibles);
   } catch (e) {
     console.error(e);
@@ -894,6 +898,9 @@ router.post("/", requirePermission("dossiers.creer"), async (req, res) => {
     }
     if (modeEffectif === "autre" && !b.mode_honoraires_precision?.trim()) {
       return res.status(400).json({ error: "Précision requise pour le mode d'honoraires « Autre »." });
+    }
+    if (b.montant_convenu != null && b.montant_convenu !== "" && !(await modifieHonoraires(req.user))) {
+      return res.status(403).json({ error: "Le montant convenu est à déterminer par un associé : laissez-le vide." });
     }
     if (b.montant_convenu != null && !MODES_MONTANT_CONVENU.includes(modeEffectif)) {
       return res.status(400).json({ error: "Montant convenu non applicable à ce mode d'honoraires (réservé à forfait/consultation)." });
@@ -1121,7 +1128,7 @@ router.put("/:id", requirePermission("dossiers.modifier"), async (req, res) => {
     // client_id/mode_honoraires, nécessaires à ce calcul si le corps de la
     // requête ne les fournit pas.
     const { rows: [avant] } = await pool.query(
-      `SELECT ${CHAMPS_PROCEDURAUX_DOSSIER.join(", ")}, couleur_chemise FROM dossiers WHERE id = $1`,
+      `SELECT ${CHAMPS_PROCEDURAUX_DOSSIER.join(", ")}, couleur_chemise, montant_convenu_xof AS montant_actuel FROM dossiers WHERE id = $1`,
       [req.params.id]
     );
     if (!avant) return res.status(404).json({ error: "Dossier introuvable" });
@@ -1142,6 +1149,13 @@ router.put("/:id", requirePermission("dossiers.modifier"), async (req, res) => {
         return res.status(err.status || 400).json({ error: err.message });
       }
     }
+    // Le formulaire renvoie le montant déjà enregistré : seul un changement exige le droit de modifier.
+    if (b.montant_convenu === "") b.montant_convenu = null;
+    if (montantChange(b.montant_convenu, avant.montant_actuel) && !(await modifieHonoraires(req.user))) {
+      return res.status(403).json({ error: "Seuls les associés et l'administration générale modifient le montant convenu." });
+    }
+    // Qui ne voit pas la précision la reçoit vide : elle ne doit pas être effacée à l'enregistrement.
+    if (!String(b.mode_honoraires_precision ?? "").trim()) b.mode_honoraires_precision = null;
     if (b.montant_convenu != null && !MODES_MONTANT_CONVENU.includes(modeEffectif ?? avant.mode_honoraires)) {
       return res.status(400).json({ error: "Montant convenu non applicable à ce mode d'honoraires (réservé à forfait/consultation)." });
     }

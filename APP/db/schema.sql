@@ -6395,3 +6395,23 @@ INSERT INTO permissions_role (role, action_code, autorise)
 SELECT p.role, 'cabinet.conge.regler_soldes', p.role::text IN ('associe','associe_fondateur')
 FROM (SELECT DISTINCT role FROM permissions_role) AS p
 ON CONFLICT (role, action_code) DO NOTHING;
+
+-- =====================================================================
+-- 04/12/2026 — Confidentialité des honoraires, lot A. Droits « Voir » et « Modifier » les honoraires (ajustables dans la
+-- Matrice) et marquage des documents qui les reprennent (lettre de mission, actes avec le montant convenu). Idempotent.
+-- =====================================================================
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS contient_honoraires BOOLEAN NOT NULL DEFAULT FALSE;
+UPDATE documents d SET contient_honoraires = TRUE
+WHERE NOT d.contient_honoraires AND (
+      d.id IN (SELECT lettre_mission_document_id FROM dossiers WHERE lettre_mission_document_id IS NOT NULL)
+   OR d.nom ~* 'lettre.{0,3}de.{0,3}mission'
+   OR EXISTS (SELECT 1 FROM modeles_actes m WHERE m.corps LIKE '%dossier_montant_convenu%' AND d.nom LIKE m.nom || ' — %'));
+INSERT INTO permissions_role (role, action_code, autorise)
+SELECT p.role, 'honoraires.consulter',
+       p.role::text IN ('associe','associe_fondateur','collaborateur','avocat_stagiaire','admin_general','comptable','assistant_comptable')
+FROM (SELECT DISTINCT role FROM permissions_role) AS p
+ON CONFLICT (role, action_code) DO NOTHING;
+INSERT INTO permissions_role (role, action_code, autorise)
+SELECT p.role, 'honoraires.modifier', p.role::text IN ('associe','associe_fondateur','admin_general')
+FROM (SELECT DISTINCT role FROM permissions_role) AS p
+ON CONFLICT (role, action_code) DO NOTHING;

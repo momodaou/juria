@@ -332,8 +332,10 @@ import { LibellePipe } from '../../core/libelles';
           @if (MODES_MONTANT_CONVENU.includes(dossier.mode_honoraires)) {
             <div>
               <label>Montant convenu avec le client (FCFA, facultatif)</label>
-              <input class="in" type="number" min="0" [(ngModel)]="dossier.montant_convenu" name="montantConvenu"
-                     placeholder="Ex. 500000">
+              @if (auth.peut('honoraires.modifier')) {
+                <input class="in" type="number" min="0" [(ngModel)]="dossier.montant_convenu" name="montantConvenu"
+                       placeholder="Ex. 500000">
+              } @else { <input class="in" disabled name="montantVerrouille" placeholder="À déterminer par un associé"> }
             </div>
           }
           <div>
