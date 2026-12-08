@@ -98,6 +98,8 @@ Permissions : table `permissions_role` + catalogue statique `backend/src/permiss
 
 - **Confidentialité des honoraires, lot A (déployé le 04/12/2026 : API juria-00260-jck, web juria-web-00351-v77)** : droits `honoraires.consulter` / `honoraires.modifier` (`backend/src/honoraires.js`) ; tout nouvel endpoint renvoyant un montant d'honoraires doit les respecter ; documents marqués `documents.contient_honoraires`. Lot B (déployé : API juria-00261-lcx, web juria-web-00352-924) : `factures.consulter_dossiers` (avocats, par dossier), émission = associés, fondateur, collaborateur, admin générale, comptable ; montants du journal masqués. Lot C (déployé : API juria-00263-kxr, web juria-web-00354-lgw) : `factures.emise_par`, diffusion restreinte (`factures.restreindre` / `factures.voir_restreintes`) — tout nouvel endpoint lisant des factures doit en tenir compte. Détail : `HISTORY.md` (04/12/2026).
 
+- **Messagerie : participants cochés (déployé le 08/12/2026 : web juria-web-00355-pk7)** : cases à cocher + recherche + étiquettes pour créer un groupe (fin du Cmd + clic). Détail : `HISTORY.md` (08/12/2026).
+
 ## Notes pour les futures sessions Claude
 - Avant toute action structurante, consigner l'entrée dans `HISTORY.md`.
 - Tenir ce fichier à jour **en le gardant court** : ajouter une ligne de résumé ici, le détail dans `HISTORY.md`. Si ce fichier dépasse ~100 000 caractères, le réduire à nouveau.
