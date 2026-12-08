@@ -5228,3 +5228,7 @@ Question de l'utilisateur : « y a-t-il un moyen pour qu'on atterrisse exactemen
 - Migration `APP/db/migration-honoraires-lot-c.sql` (temporaire, jouée deux fois sur l'ancien schéma : OK) puis `deploy.sh both`. Suite 1146/1149 (3 échecs préexistants), build OK, Playwright associée / collaboratrice sans erreur.
 - **Lot C — DÉPLOYÉ (04/12/2026)** : migration puis `deploy.sh both` lancés par l'utilisateur ; API `juria-00263-kxr`, web `juria-web-00354-lgw` (100 % du trafic). Vérifié : `/health` 200, `/` 200, route de restriction 401 sans connexion, nouveau libellé présent dans le code servi. Non essayé en production avec un compte connecté. Fichier de migration supprimé. Code enregistré (commit `2e65bf2`) et poussé sur GitHub à la demande de l'utilisateur.
 
+
+## 08/12/2026 — Messagerie : choix des participants par cases à cocher (codé et testé, NON déployé)
+- Constat de l'utilisateur : impossible de sélectionner plusieurs personnes pour créer un groupe. La liste à sélection multiple exigeait Cmd + clic, introuvable. Remplacée par des cases à cocher avec recherche par nom (accents et casse ignorés), compteur « N personnes sélectionnées », étiquettes des personnes choisies avec croix pour retirer, champ « Nom du groupe » affiché seulement à partir de 2 personnes, bouton « Créer le groupe ». Écran seulement (`messagerie.component.ts`), aucune migration, API inchangée.
+- Build OK ; Playwright local : recherche « keita » → 1 résultat, 3 cochées puis 1 retirée, groupe « Équipe test » créé et ouvert sans erreur. Déploiement : `deploy.sh web`.

@@ -41,13 +41,31 @@ import { ROLES_LIMITES } from '../../core/roles';
 
         @if (afficherNouvelle()) {
           <div class="nouvelle">
-            <select class="sel" multiple [(ngModel)]="participantsChoisis" name="participants" size="5">
-              @for (u of utilisateurs(); track u.id) {
-                @if (u.id !== moi()) { <option [value]="u.id">{{ u.prenom }} {{ u.nom }}</option> }
+            <input class="in" [ngModel]="rechercheParticipant()" (ngModelChange)="rechercheParticipant.set($event)" name="rechercheParticipant" placeholder="Rechercher une personne…" />
+            <span class="compte-choisis">{{ libelleChoisis() }}</span>
+            @if (participantsChoisis().length) {
+              <div class="choisis">
+                @for (u of personnesChoisies(); track u.id) {
+                  <span class="choisi">{{ u.prenom }} {{ u.nom }}
+                    <button type="button" class="retirer" title="Retirer" (click)="basculerParticipant(u.id)">×</button>
+                  </span>
+                }
+              </div>
+            }
+            <div class="cases">
+              @for (u of personnesFiltrees(); track u.id) {
+                <label class="case">
+                  <input type="checkbox" [checked]="estChoisi(u.id)" (change)="basculerParticipant(u.id)" />
+                  {{ u.prenom }} {{ u.nom }}
+                </label>
+              } @empty {
+                <span class="aucun">Aucune personne trouvée.</span>
               }
-            </select>
-            <input class="sel" [(ngModel)]="titreChoisi" name="titre" placeholder="Titre (optionnel, groupe)" />
-            <button class="btn sm" (click)="creer()" [disabled]="participantsChoisis.length === 0 || creationEnCours()">{{ creationEnCours() ? 'Création…' : 'Créer' }}</button>
+            </div>
+            @if (participantsChoisis().length > 1) {
+              <input class="in" [(ngModel)]="titreChoisi" name="titre" placeholder="Nom du groupe (facultatif)" />
+            }
+            <button class="btn sm" (click)="creer()" [disabled]="participantsChoisis().length === 0 || creationEnCours()">{{ creationEnCours() ? 'Création…' : (participantsChoisis().length > 1 ? 'Créer le groupe' : 'Créer') }}</button>
             @if (erreurCreation()) { <p class="err">{{ erreurCreation() }}</p> }
           </div>
         }
@@ -214,6 +232,18 @@ import { ROLES_LIMITES } from '../../core/roles';
     .liste-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
     .liste-head h3{margin:0}
     .nouvelle{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px}
+    /* 08/12/2026 — choix des participants par cases à cocher (la liste à sélection multiple exigeait Cmd + clic, introuvable). */
+    .nouvelle .in{margin:0}
+    .compte-choisis{font-size:12px;color:var(--slate)}
+    .choisis{display:flex;flex-wrap:wrap;gap:6px}
+    .choisi{display:inline-flex;align-items:center;gap:4px;padding:2px 4px 2px 10px;border-radius:12px;background:var(--light);border:1px solid var(--line);font-size:12px}
+    .retirer{border:none;background:none;cursor:pointer;color:var(--slate);font-size:15px;line-height:1;padding:0 4px}
+    .retirer:hover{color:var(--navy)}
+    .cases{display:flex;flex-direction:column;max-height:220px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:4px 0}
+    .case{display:flex;align-items:center;gap:8px;padding:5px 10px;margin:0;cursor:pointer;font-weight:normal}
+    .case:hover{background:var(--light)}
+    .case input{margin:0}
+    .aucun{padding:6px 10px;font-size:12px;color:var(--slate)}
 
     /* 12/10/2026 — constat de l'utilisateur : sans trait de séparation,
        l'espace entre 2 conversations (juste le "gap" de .liste) se
@@ -349,8 +379,28 @@ export class MessagerieComponent implements OnInit, OnDestroy {
   readonly menuOuvertId = signal<string | null>(null);
   /** Coordonnées écran du menu (position:fixed, calculées au clic — voir basculerMenu). */
   readonly menuPos = signal<{ top: number; left: number } | null>(null);
-  participantsChoisis: string[] = [];
+  readonly participantsChoisis = signal<string[]>([]);
+  readonly rechercheParticipant = signal('');
   titreChoisi = '';
+
+  // Personnes proposées (sauf soi), filtrées par la recherche (accents et casse ignorés).
+  personnesFiltrees(): any[] {
+    const sans = (s: string) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const q = sans(this.rechercheParticipant().trim());
+    return this.utilisateurs().filter((u) => u.id !== this.moi() && (!q || sans(`${u.prenom} ${u.nom}`).includes(q)));
+  }
+  personnesChoisies(): any[] {
+    const ids = this.participantsChoisis();
+    return this.utilisateurs().filter((u) => ids.includes(u.id));
+  }
+  estChoisi(id: string): boolean { return this.participantsChoisis().includes(id); }
+  basculerParticipant(id: string): void {
+    this.participantsChoisis.update((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  }
+  libelleChoisis(): string {
+    const n = this.participantsChoisis().length;
+    return n === 0 ? 'Cochez une ou plusieurs personnes.' : n === 1 ? '1 personne sélectionnée' : `${n} personnes sélectionnées (groupe)`;
+  }
   brouillon = '';
   /** Drapeau posé sur le PROCHAIN message envoyé (13/09/2026) — remis à false après envoi. */
   important = false;
@@ -546,11 +596,13 @@ export class MessagerieComponent implements OnInit, OnDestroy {
   creer(): void {
     this.erreurCreation.set('');
     this.creationEnCours.set(true);
-    this.messagerie.creerConversation(this.participantsChoisis, this.titreChoisi).subscribe({
+    const titre = this.participantsChoisis().length > 1 ? this.titreChoisi : '';
+    this.messagerie.creerConversation(this.participantsChoisis(), titre).subscribe({
       next: (c) => {
         this.creationEnCours.set(false);
         this.afficherNouvelle.set(false);
-        this.participantsChoisis = [];
+        this.participantsChoisis.set([]);
+        this.rechercheParticipant.set('');
         this.titreChoisi = '';
         this.messagerie.rafraichirConversations();
         this.premierChargement = true;
