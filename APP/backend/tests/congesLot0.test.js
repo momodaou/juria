@@ -38,10 +38,18 @@ afterEach(() => spy.mockRestore());
 afterAll(async () => { await pool.end(); });
 
 describe("Saisie au nom d'une autre personne", () => {
-  test("un collaborateur, un associé ou l'administrateur IT ne peuvent pas ; l'administration générale peut", async () => {
+  test("un associé peut saisir pour autrui (décision du 11/12/2026)", async () => {
+    const m = await creer("collaborateur");
+    const r = await demander(associe, { utilisateur_id: m.id, date_debut: "2040-01-20", date_fin: "2040-01-21" });
+    expect(r.status).toBe(201);
+    const { rows: [c] } = await pool.query("SELECT saisi_par FROM conges WHERE id = $1", [r.body.id]);
+    expect(c.saisi_par).toBe(associe.id);
+  });
+
+  test("un collaborateur ou l'administrateur IT ne peuvent pas ; l'administration générale peut", async () => {
     const a = await creer("collaborateur");
     const b = await creer("collaborateur");
-    for (const u of [a, associe, adminIt]) {
+    for (const u of [a, adminIt]) {
       const r = await demander(u, { utilisateur_id: b.id, date_debut: "2040-01-02", date_fin: "2040-01-03" });
       expect(r.status).toBe(403);
     }

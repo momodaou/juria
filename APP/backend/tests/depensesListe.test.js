@@ -65,4 +65,21 @@ describe("Liste des dépenses", () => {
     expect((await liste(`?q=${MARQUE}%20manuelle`)).find((d) => d.id === manuelle).etat_mois).toBeNull();
     await pool.query("DELETE FROM etats_charges WHERE mois >= '2037-01-01'");
   });
+  test("pagination (19/12/2026) : avec_total renvoie les totaux de toute la sélection ; sans lui, un simple tableau", async () => {
+    const m = `${MARQUE}-pag`;
+    const a = (await creer({ libelle: `${m} 1`, categorie: "papeterie", montant: 10000, date_depense: "2038-03-05" })).body.id;
+    await creer({ libelle: `${m} 2`, categorie: "papeterie", montant: 5000, date_depense: "2038-03-06" });
+    const rej = (await creer({ libelle: `${m} 3`, categorie: "papeterie", montant: 7000, date_depense: "2038-03-07" })).body.id;
+    await post(`/api/depenses/${rej}/decision`, { statut: "rejetee", motif_rejet: "Hors budget" });
+    const r = await request(app).get(`/api/depenses?q=${m}&du=2038-03-01&au=2038-03-31&avec_total=1`).set(auth());
+    expect(r.status).toBe(200);
+    expect(r.body.total).toBe(3);
+    expect(r.body.nb_compte).toBe(2);          // la rejetée n'est pas comptée
+    expect(r.body.total_montant).toBe(15000);
+    expect(r.body.lignes.map((d) => d.id)).toContain(a);
+    const suite = await request(app).get(`/api/depenses?q=${m}&avec_total=1&decalage=2`).set(auth());
+    expect(suite.body.lignes).toHaveLength(1);  // décalage : la 3e ligne seulement
+    expect(suite.body.total).toBe(3);
+    expect(Array.isArray(await liste(`?q=${m}`))).toBe(true);
+  });
 });

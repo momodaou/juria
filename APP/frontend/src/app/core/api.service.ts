@@ -1012,6 +1012,14 @@ export class ApiService {
     const q = params.toString() ? `?${params.toString()}` : '';
     return this.http.get<any[]>(`${this.base}/api/depenses${q}`);
   }
+  // Liste paginée (19/12/2026) : 100 par page, totaux calculés sur toute la sélection.
+  depensesPagine(filtres: Record<string, string | boolean | number | undefined>, decalage = 0): Observable<{ lignes: any[]; total: number; nb_compte: number; total_montant: number }> {
+    const params = new URLSearchParams();
+    Object.entries(filtres).forEach(([k, v]) => { if (v) params.set(k, String(v)); });
+    params.set('avec_total', '1');
+    if (decalage) params.set('decalage', String(decalage));
+    return this.http.get<{ lignes: any[]; total: number; nb_compte: number; total_montant: number }>(`${this.base}/api/depenses?${params.toString()}`);
+  }
   // Compteurs des onglets de Dépenses & caisse (lot E, 11/11/2026).
   syntheseDepenses(): Observable<any> { return this.http.get<any>(`${this.base}/api/depenses/synthese`); }
   // Débours décaissés, refacturables au client, pas encore rattachés à une

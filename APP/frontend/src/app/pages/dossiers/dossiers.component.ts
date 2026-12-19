@@ -92,7 +92,12 @@ import { LibellePipe } from '../../core/libelles';
               <td class="clik" [routerLink]="['/dossiers', d.id]"><span class="tag" [class.haute]="d.urgence === 'haute'">{{ d.urgence }}</span></td>
               <td class="clik col-honoraires" [routerLink]="['/dossiers', d.id]">
                 @if (etatHonoraires(d); as h) {
-                  <span class="tag honoraires" [class.ok]="h.classe === 'ok'" [class.attente]="h.classe === 'attente'" [class.haute]="h.classe === 'haute'" [title]="h.titre">{{ h.libelle }}</span>
+                  @if (peutFacturer(h.code)) {
+                    <a class="tag honoraires facturable" [class.attente]="h.classe === 'attente'" [class.haute]="h.classe === 'haute'" [title]="h.titre + ' — cliquer pour facturer ce dossier'"
+                       [routerLink]="['/facturation']" [queryParams]="{ facturer: d.id }" (click)="$event.stopPropagation()">{{ h.libelle }}</a>
+                  } @else {
+                    <span class="tag honoraires" [class.ok]="h.classe === 'ok'" [class.attente]="h.classe === 'attente'" [class.haute]="h.classe === 'haute'" [title]="h.titre">{{ h.libelle }}</span>
+                  }
                 } @else { — }
               </td>
             </tr>
@@ -116,6 +121,9 @@ import { LibellePipe } from '../../core/libelles';
     /* Même largeur pour toutes les pastilles, texte centré : bords nets à gauche et à droite, 1 ou 2 lignes (retour de l'utilisateur, 24/10/2026). */
     /* L'intitulé et le contenu de la colonne sont centrés ensemble (les pastilles ont le texte centré). */
     .col-honoraires{text-align:center}
+    /* 19/12/2026 — pastille « à facturer » cliquable : ouvre Facturation sur ce dossier. */
+    .tag.honoraires.facturable{cursor:pointer;text-decoration:none;color:inherit}
+    .tag.honoraires.facturable:hover{text-decoration:underline;filter:brightness(.95)}
     .tag.honoraires{display:block;box-sizing:border-box;width:140px;white-space:normal;line-height:1.3;padding:4px 10px;border-radius:12px;text-align:center}
     .tag.ok{background:#e3f5ec;color:#157a4f}
     .tag.attente{background:#fbf1dc;color:#9a6c12}
@@ -301,6 +309,10 @@ export class DossiersComponent implements OnInit {
   // Une seule valeur par dossier, par priorité : pro bono (3 états) → dossier non actif (« — »)
   // → abonnement → success fee → facturé → à facturer / en attente (30 j) / toujours pas (60 j).
   // Règles et seuils inchangés (voir facturationDiscipline.js) : seul l'affichage change.
+  /** La pastille ne devient un lien que pour les états qui appellent une facture, et seulement pour qui peut en émettre. */
+  peutFacturer(code: string): boolean {
+    return ['a_facturer', 'en_attente', 'toujours_pas'].includes(code) && this.auth.peut('factures.creer');
+  }
   etatHonoraires(d: Dossier): { code: string; libelle: string; classe: '' | 'ok' | 'attente' | 'haute'; titre: string } | null {
     if (d.pro_bono) {
       const seuil = d.cumul_xof === null ? '' : `${Math.round(d.cumul_xof ?? 0).toLocaleString('fr-FR')} / ${Math.round(d.honoraires_seuil_xof ?? 0).toLocaleString('fr-FR')} FCFA`;

@@ -253,8 +253,15 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
           <option value="procedure">Frais de justice &amp; débours</option>
         </select>
         }
-        <label class="filtre-date">Du <input class="in" type="date" [(ngModel)]="filtreDu" (ngModelChange)="charger()" /></label>
-        <label class="filtre-date">au <input class="in" type="date" [(ngModel)]="filtreAu" (ngModelChange)="charger()" /></label>
+        <span class="filtre-mois">
+          <button type="button" class="btn ghost sm" title="Mois précédent" [disabled]="!filtreMois" (click)="changerMois(-1)">‹</button>
+          <input class="in" type="month" [ngModel]="filtreMois" (ngModelChange)="choisirMois($event)" title="Mois affiché (vider pour tout afficher)" />
+          <button type="button" class="btn ghost sm" title="Mois suivant" [disabled]="!filtreMois" (click)="changerMois(1)">›</button>
+          @if (filtreMois) { <button type="button" class="lien" (click)="choisirMois('')">Tous les mois</button> }
+          @else { <button type="button" class="lien" (click)="choisirMois(moisDuJour())">Mois en cours</button> }
+        </span>
+        <label class="filtre-date">Du <input class="in" type="date" [ngModel]="filtreDu" (ngModelChange)="filtreDu = $event; filtreMois = ''; charger()" /></label>
+        <label class="filtre-date">au <input class="in" type="date" [ngModel]="filtreAu" (ngModelChange)="filtreAu = $event; filtreMois = ''; charger()" /></label>
         <input class="in filtre-recherche" placeholder="Rechercher (libellé, bénéficiaire)…" [(ngModel)]="filtreRecherche" (ngModelChange)="chargerRecherche()" (keydown.enter)="rechercherMaintenant()" />
         <label class="filtre-cases"><input type="checkbox" [(ngModel)]="masquerAnnulees" (ngModelChange)="charger()" /> Masquer les annulées</label>
         @if (filtresActifs()) { <button class="lien" (click)="reinitialiserFiltres()">Effacer les filtres</button> }
@@ -461,9 +468,13 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
           }
         </table>
         <p class="total-liste">
-          <b>{{ totalAffiche() | number }} FCFA</b> · {{ nbCompte() }} dépense(s) comptée(s) <span class="muted">(annulées et rejetées exclues)</span>@if (depenses().length >= 300) { <span class="muted"> — 300 plus récentes affichées : affinez les filtres</span> }
+          <b>{{ totalMontant() | number }} FCFA</b> · {{ nbCompteTotal() }} dépense(s) comptée(s) <span class="muted">(annulées et rejetées exclues)</span>
+          <span class="muted"> — {{ depenses().length }} affichée(s) sur {{ totalLignes() }}</span>
         </p>
-      } @else { <p class="muted">Aucune dépense.</p> }
+        @if (depenses().length < totalLignes()) {
+          <p class="plus"><button type="button" class="btn ghost" [disabled]="chargementPlus()" (click)="afficherPlus()">Afficher plus ({{ totalLignes() - depenses().length }} restante(s))</button></p>
+        }
+      } @else { <p class="muted">Aucune dépense{{ filtreMois ? ' sur ce mois' : '' }}.</p> }
     </section>
 
     @if ((onglet() === 'caisse' || onglet() === 'procedure') && auth.peut('depenses.petite_caisse.doter')) {
@@ -657,6 +668,8 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
     .ok-msg{color:var(--green);font-size:var(--fs-base);margin:8px 0 0}
     tr.annulee td{color:var(--grey);opacity:.62} tr.annulee td:last-child{opacity:1}
     .obs{font-size:var(--fs-2xs);color:var(--grey);font-style:italic;margin-top:2px}
+    .filtre-mois{display:inline-flex;align-items:center;gap:5px}
+    .plus{text-align:center;margin:10px 0 0}
     .filtre-date{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-base);color:var(--grey)}
     .filtre-cases{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-base)}
     .total-liste{margin:10px 2px 0;text-align:right;font-size:var(--fs-md)}
@@ -738,6 +751,7 @@ export class DepensesComponent implements OnInit {
   voirDepenseLiee(e: any): void {
     if (!e.depense_id) return;
     this.depenseCible = e.depense_id;
+    this.filtreMois = '';
     this.charger();
   }
   /** Le bouton d'en-tête ouvre un formulaire neuf : un formulaire déjà lié à une échéance ne se réutilise jamais pour une dépense ordinaire. */
@@ -764,6 +778,58 @@ export class DepensesComponent implements OnInit {
   filtreAu = '';
   filtreRecherche = '';
   masquerAnnulees = false;
+  // Mois affiché (19/12/2026) : « AAAA-MM », vide = tous les mois. Par défaut le mois en cours ; un lien précis (dépense, statut, dossier,
+  // tuile) affiche tous les mois pour retrouver l'élément quelle que soit sa date.
+  filtreMois = '';
+  readonly totalLignes = signal(0);
+  readonly totalMontant = signal(0);
+  readonly nbCompteTotal = signal(0);
+  readonly chargementPlus = signal(false);
+  private numeroChargement = 0;
+  moisDuJour(): string {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+  choisirMois(m: string): void {
+    this.filtreMois = m || '';
+    if (m) { this.filtreDu = ''; this.filtreAu = ''; }
+    this.charger();
+  }
+  changerMois(sens: number): void {
+    const [a, m] = (this.filtreMois || this.moisDuJour()).split('-').map(Number);
+    const d = new Date(a, m - 1 + sens, 1);
+    this.choisirMois(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+  /** Bornes du mois choisi (du / au), sauf si l'utilisateur a saisi ses propres dates. */
+  private bornesMois(): { du: string; au: string } {
+    if (!this.filtreMois || this.filtreDu || this.filtreAu) return { du: this.filtreDu, au: this.filtreAu };
+    const [a, m] = this.filtreMois.split('-').map(Number);
+    const dernier = new Date(a, m, 0).getDate();
+    return { du: `${this.filtreMois}-01`, au: `${this.filtreMois}-${String(dernier).padStart(2, '0')}` };
+  }
+  private filtresServeur(): Record<string, string | boolean | undefined> {
+    const dossierId = this.filtreDossierId();
+    const b = this.bornesMois();
+    return {
+      statut: this.filtreStatut, type: this.filtreType, categorie: this.filtreCategorie, nature: this.filtreNature,
+      caisse: this.filtreCaisse, ordre: this.filtreOrdre, apres_coup: this.filtreApresCoup, du: b.du, au: b.au, q: this.filtreRecherche.trim(),
+      masquer_annulees: this.masquerAnnulees, ...(dossierId ? { dossier_id: dossierId } : {}),
+    };
+  }
+  afficherPlus(): void {
+    const n = ++this.numeroChargement;
+    this.chargementPlus.set(true);
+    this.api.depensesPagine(this.filtresServeur(), this.depenses().length).subscribe({
+      next: (r) => {
+        this.chargementPlus.set(false);
+        if (n !== this.numeroChargement) return;
+        const deja = new Set(this.depenses().map((d) => d.id));
+        this.depenses.set([...this.depenses(), ...r.lignes.filter((d) => !deja.has(d.id))]);
+        this.totalLignes.set(r.total); this.totalMontant.set(r.total_montant); this.nbCompteTotal.set(r.nb_compte);
+      },
+      error: () => { this.chargementPlus.set(false); this.erreur.set('Impossible de charger la suite des dépenses.'); },
+    });
+  }
   readonly synthese = signal<any | null>(null);
   readonly onglet = signal<'cabinet' | 'caisse' | 'procedure' | 'tout'>('cabinet');
   readonly caisseProc = signal<any | null>(null);
@@ -798,6 +864,7 @@ export class DepensesComponent implements OnInit {
     this.route.queryParamMap.pipe(skip(1)).subscribe((p) => {
       this.filtreDossierId.set(p.get('dossier'));
       this.filtreDossierNumero.set(p.get('dossierLabel'));
+      if (p.get('dossier')) this.filtreMois = '';
       this.charger();
     });
     // 24/10/2026 — lien « À décaisser » de l'état mensuel des charges.
@@ -813,6 +880,9 @@ export class DepensesComponent implements OnInit {
     this.onglet.set(demande === 'caisse' || demande === 'procedure' || demande === 'tout' ? demande : 'cabinet');
     this.engagement = this.engagementVide();
     this.filtreCaisse = this.caisseDeOnglet();
+    // Mois en cours par défaut, sauf arrivée par un lien précis (dépense, statut, dossier, ordre, décaissement demandé).
+    const lienPrecis = !!(params.get('depense') || params.get('statut') || params.get('dossier') || params.get('apres_coup') || params.get('payer'));
+    this.filtreMois = lienPrecis ? '' : this.moisDuJour();
     this.charger();
     this.api.moyensDecaissement().subscribe({ next: (m) => this.catalogue.set(m), error: () => {} });
     this.chargerCaisse();
@@ -848,12 +918,15 @@ export class DepensesComponent implements OnInit {
   }
 
   charger(): void {
-    const dossierId = this.filtreDossierId();
-    this.api.depenses({
-      statut: this.filtreStatut, type: this.filtreType, categorie: this.filtreCategorie, nature: this.filtreNature,
-      caisse: this.filtreCaisse, ordre: this.filtreOrdre, apres_coup: this.filtreApresCoup, du: this.filtreDu, au: this.filtreAu, q: this.filtreRecherche.trim(),
-      masquer_annulees: this.masquerAnnulees, ...(dossierId ? { dossier_id: dossierId } : {}),
-    }).subscribe({ next: (d) => { this.depenses.set(d); this.viserDepense(); } });
+    const n = ++this.numeroChargement;
+    this.api.depensesPagine(this.filtresServeur()).subscribe({
+      next: (r) => {
+        if (n !== this.numeroChargement) return;
+        this.depenses.set(r.lignes);
+        this.totalLignes.set(r.total); this.totalMontant.set(r.total_montant); this.nbCompteTotal.set(r.nb_compte);
+        this.viserDepense();
+      },
+    });
     this.chargerSynthese();
   }
   // Recherche texte : on attend la fin de la frappe avant d'interroger le serveur.
@@ -863,18 +936,15 @@ export class DepensesComponent implements OnInit {
   }
   rechercherMaintenant(): void { clearTimeout(this.minuteurRecherche); this.charger(); }
   filtresActifs(): boolean {
-    return !!(this.filtreStatut || this.filtreOrdre || this.filtreApresCoup || this.filtreType || this.filtreCategorie || this.filtreNature || (this.filtreCaisse !== this.caisseDeOnglet()) || this.filtreDu || this.filtreAu || this.filtreRecherche.trim() || this.masquerAnnulees);
+    return !!(this.filtreStatut || this.filtreOrdre || this.filtreApresCoup || this.filtreType || this.filtreCategorie || this.filtreNature || (this.filtreCaisse !== this.caisseDeOnglet()) || this.filtreDu || this.filtreAu || this.filtreMois !== this.moisDuJour() || this.filtreRecherche.trim() || this.masquerAnnulees);
   }
   reinitialiserFiltres(): void {
     this.filtreStatut = this.filtreType = this.filtreCategorie = this.filtreNature = this.filtreDu = this.filtreAu = this.filtreRecherche = this.filtreOrdre = this.filtreApresCoup = '';
     this.filtreCaisse = this.caisseDeOnglet();
+    this.filtreMois = this.moisDuJour();
     this.masquerAnnulees = false;
     this.charger();
   }
-  // Total de la liste affichée : les dépenses annulées ou rejetées ne comptent pas.
-  private comptees(): any[] { return this.depenses().filter((d) => !d.annulee_le && d.statut !== 'rejetee'); }
-  totalAffiche(): number { return this.comptees().reduce((s, d) => s + Number(d.montant), 0); }
-  nbCompte(): number { return this.comptees().length; }
   // Onglets (lot E, 11/11/2026) : « cabinet » = hors petite caisse, « caisse » = petite caisse, « tout » = vue consolidée.
   // La comptabilité reste unique : seul l'affichage est séparé.
   chargerSynthese(): void {
@@ -931,6 +1001,7 @@ export class DepensesComponent implements OnInit {
     this.filtreStatut = f.statut ?? '';
     this.filtreOrdre = f.ordre ?? '';
     this.filtreApresCoup = f.apres_coup ?? '';
+    this.filtreMois = '';
     this.charger();
   }
 

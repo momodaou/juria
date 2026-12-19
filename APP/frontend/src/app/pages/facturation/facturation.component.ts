@@ -28,7 +28,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
       <div class="form">
         @if (dossierId !== '__autre__') {
           <label class="large">Dossier
-            <app-dossier-picker [valeur]="dossierId || null" (valeurChange)="dossierId = $event ?? ''" (dossierChoisi)="onDossierChoisi($event)"></app-dossier-picker>
+            <app-dossier-picker [valeur]="dossierId || null" [nomInitial]="nomDossierInitial()" (valeurChange)="dossierId = $event ?? ''" (dossierChoisi)="onDossierChoisi($event)"></app-dossier-picker>
             @if (proceduresDossier().length > 1) {
               <span class="hint" style="display:block;margin-top:6px">
                 Procédure concernée (facultatif)
@@ -720,6 +720,7 @@ export class FacturationComponent implements OnInit {
     this.filtreDossierId.set(params.get('dossier'));
     this.filtreDossierNumero.set(params.get('dossierLabel'));
     this.filtreRetard.set(params.get('statut') === 'impayees');
+    this.preparerFacture(params.get('facturer'));
     this.rafraichir();
     // Les liens « voir tout… » mènent à la même page sans filtre : la page est réutilisée et seule l'adresse change. On suit donc
     // l'adresse (hors première émission, déjà lue ci-dessus) au lieu de ne la lire qu'une fois (15/11/2026).
@@ -727,7 +728,25 @@ export class FacturationComponent implements OnInit {
       this.filtreDossierId.set(p.get('dossier'));
       this.filtreDossierNumero.set(p.get('dossierLabel'));
       this.filtreRetard.set(p.get('statut') === 'impayees');
+      this.preparerFacture(p.get('facturer'));
       this.rafraichir();
+    });
+  }
+
+  // 19/12/2026 — arrivée depuis la pastille « Honoraires » de la liste des dossiers (?facturer=<id>) : le dossier est présélectionné et
+  // l'objet prérempli, comme après un choix manuel dans le sélecteur ; le montant reste à saisir.
+  readonly nomDossierInitial = signal<string | null>(null);
+  private preparerFacture(id: string | null): void {
+    if (!id || !this.auth.peut('factures.creer')) return;
+    this.api.dossier(id).subscribe({
+      next: (x: any) => {
+        this.dossierId = id;
+        this.objet = x.objet || '';
+        this.procedureFacture = '';
+        this.proceduresDossier.set(x.instances ?? []);
+        this.nomDossierInitial.set(`${x.numero} — ${x.intitule}`); // signal en dernier : c'est lui qui déclenche l'affichage (sans zone.js)
+      },
+      error: () => {},
     });
   }
 

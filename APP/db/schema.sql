@@ -3471,7 +3471,7 @@ INSERT INTO permissions_role (role, action_code, autorise) VALUES
 ('associe','cabinet.consulter',TRUE),
 ('associe','cabinet.conge.demander',TRUE),
 ('associe','cabinet.conge.decision',TRUE),
-('associe','cabinet.conge.saisir_pour_autrui',FALSE),
+('associe','cabinet.conge.saisir_pour_autrui',TRUE),
 ('associe','cabinet.presence.pointer',TRUE),
 ('associe','cabinet.bulletin.generer',TRUE),
 ('associe','cabinet.bulletins.consulter',TRUE),

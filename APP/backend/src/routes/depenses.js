@@ -199,6 +199,7 @@ router.get("/synthese", requirePermission("depenses.consulter"), async (req, res
 // (diagnostic Facturation, 25/08/2026 — d.facture_id, prévu au schéma sous
 // une autre forme (avance_pour_client/refacture) mais jamais câblé, cf.
 // HISTORY.md).
+const TAILLE_PAGE_DEPENSES = 100;
 router.get("/", requirePermission("depenses.consulter"), async (req, res) => {
   const { type, statut, dossier_id, petite_caisse, a_refacturer, nature, categorie, q, du, au, masquer_annulees, apres_coup } = req.query;
   const params = [];
@@ -231,6 +232,8 @@ router.get("/", requirePermission("depenses.consulter"), async (req, res) => {
     clauses.push("d.refacturable_client = TRUE", "d.statut = 'decaissee'", "d.facture_id IS NULL");
   }
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const pagine = req.query.avec_total === "1";
+  const decalage = Math.max(0, parseInt(req.query.decalage, 10) || 0);
   try {
     const { rows } = await pool.query(
       `SELECT d.id, d.type, d.categorie, d.libelle, d.montant, d.date_depense, d.mode_paiement, d.references_paiement,
@@ -251,9 +254,21 @@ router.get("/", requirePermission("depenses.consulter"), async (req, res) => {
        LEFT JOIN dossiers dos ON dos.id = d.dossier_id
        LEFT JOIN utilisateurs u ON u.id = d.soumis_par
        ${where}
-       ORDER BY d.date_depense DESC, d.cree_le DESC LIMIT 300`,
+       ORDER BY d.date_depense DESC, d.cree_le DESC, d.id LIMIT ${pagine ? TAILLE_PAGE_DEPENSES : 300} OFFSET ${decalage}`,
       params
     );
+    // 19/12/2026 — pagination : avec `avec_total=1`, la réponse est { lignes, total, nb_compte, total_montant } ; le total et le nombre
+    // portent sur TOUTE la sélection (annulées et rejetées exclues), pas seulement sur la page affichée. Sans ce paramètre, un tableau
+    // (300 plus récentes), comme avant : fiche dossier.
+    let totaux = null;
+    if (pagine) {
+      const { rows: [t] } = await pool.query(
+        `SELECT COUNT(*)::int AS total,
+                (COUNT(*) FILTER (WHERE d.annulee_le IS NULL AND d.statut <> 'rejetee'))::int AS nb_compte,
+                COALESCE(SUM(d.montant) FILTER (WHERE d.annulee_le IS NULL AND d.statut <> 'rejetee'), 0)::float8 AS total_montant
+         FROM depenses d ${where}`, params);
+      totaux = t;
+    }
     // Masquage du règlement (moyen, compte, références) : voir le bloc « Ordre de paiement » ci-dessus.
     const profil = await profilReglement(req);
     if (!profil.decideur) {
@@ -264,7 +279,7 @@ router.get("/", requirePermission("depenses.consulter"), async (req, res) => {
         if (!profil.executant) { d.blocage_motif = null; d.blocage_le = null; }
       }
     }
-    res.json(rows);
+    res.json(pagine ? { lignes: rows, ...totaux } : rows);
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "Erreur serveur" });
