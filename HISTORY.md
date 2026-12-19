@@ -5243,3 +5243,4 @@ Question de l'utilisateur : « y a-t-il un moyen pour qu'on atterrisse exactemen
 - Écran Dépenses : sélecteur de mois (‹ › + « Tous les mois »), **mois en cours par défaut** ; les liens précis (dépense, statut, dossier, tuiles) affichent tous les mois ; saisir des dates libres remplace le mois ; « Afficher plus » ; pied « N affichée(s) sur M ».
 - Dossiers : la pastille « À facturer / En attente / Toujours pas facturé » devient un lien (`/facturation?facturer=<id>`) pour qui a `factures.creer` ; Facturation présélectionne le dossier et préremplit l'objet (montant à saisir).
 - **Déployé le 19/12/2026** : API `juria-00264-hmp`, web `juria-web-00356-5dv`. Vérifs : `/health` 200, `/` 200. Aucune migration.
+- **Correction d'affichage déployée le 19/12/2026** (en-tête des filtres de Dépenses : « Tous les mois » sur une ligne, champs mois/dates à largeur fixe, « Du … au … » groupé) : web `juria-web-00357-zbg`, `/` 200. API inchangée (`juria-00264-hmp`).

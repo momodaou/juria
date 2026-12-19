@@ -260,8 +260,10 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
           @if (filtreMois) { <button type="button" class="lien" (click)="choisirMois('')">Tous les mois</button> }
           @else { <button type="button" class="lien" (click)="choisirMois(moisDuJour())">Mois en cours</button> }
         </span>
+        <span class="filtre-periode">
         <label class="filtre-date">Du <input class="in" type="date" [ngModel]="filtreDu" (ngModelChange)="filtreDu = $event; filtreMois = ''; charger()" /></label>
         <label class="filtre-date">au <input class="in" type="date" [ngModel]="filtreAu" (ngModelChange)="filtreAu = $event; filtreMois = ''; charger()" /></label>
+        </span>
         <input class="in filtre-recherche" placeholder="Rechercher (libellé, bénéficiaire)…" [(ngModel)]="filtreRecherche" (ngModelChange)="chargerRecherche()" (keydown.enter)="rechercherMaintenant()" />
         <label class="filtre-cases"><input type="checkbox" [(ngModel)]="masquerAnnulees" (ngModelChange)="charger()" /> Masquer les annulées</label>
         @if (filtresActifs()) { <button class="lien" (click)="reinitialiserFiltres()">Effacer les filtres</button> }
@@ -668,7 +670,9 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
     .ok-msg{color:var(--green);font-size:var(--fs-base);margin:8px 0 0}
     tr.annulee td{color:var(--grey);opacity:.62} tr.annulee td:last-child{opacity:1}
     .obs{font-size:var(--fs-2xs);color:var(--grey);font-style:italic;margin-top:2px}
-    .filtre-mois{display:inline-flex;align-items:center;gap:5px}
+    .filtre-mois,.filtre-periode{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+    .filtre-mois .in{width:140px}
+    .filtre-mois .lien{white-space:nowrap}
     .plus{text-align:center;margin:10px 0 0}
     .filtre-date{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-base);color:var(--grey)}
     .filtre-cases{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-base)}
@@ -685,7 +689,7 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
     .filtres{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin-bottom:14px}
     .filtres .in{margin:0}
     .filtre{width:auto;max-width:180px}
-    .filtre-date .in{width:auto}
+    .filtre-date .in{width:150px}
     .filtre-recherche{width:230px;max-width:100%}
     .etiquettes{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:4px}
     .statuts{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
