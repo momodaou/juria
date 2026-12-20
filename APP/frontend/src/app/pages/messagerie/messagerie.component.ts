@@ -144,13 +144,21 @@ import { ROLES_LIMITES } from '../../core/roles';
             @if (enLigneConversationActive(); as enLigne) {
               <span class="point" [class.point-off]="!enLigne"></span>
             }
-            <span class="fil-titre">{{ titreActif() }}</span>
+            @if (renommageEnCours()) {
+              <input class="in titre-edit" [ngModel]="titreSaisi()" (ngModelChange)="titreSaisi.set($event)" maxlength="100" placeholder="Nom du groupe (vide : noms des participants)"
+                     (keydown.enter)="enregistrerTitre()" (keydown.escape)="annulerRenommer()" />
+              <button type="button" class="btn sm" [disabled]="renommageEnvoi()" (click)="enregistrerTitre()">Enregistrer</button>
+              <button type="button" class="btn ghost sm" (click)="annulerRenommer()">Annuler</button>
+            } @else {
+              <span class="fil-titre">{{ titreActif() }}</span>
+            }
+            @if (erreurRenommage()) { <span class="err titre-err">{{ erreurRenommage() }}</span> }
             <!-- 12/10/2026 — calé sur le modèle WhatsApp (confirmé par
                  l'utilisateur) : une conversation à 2 affiche toujours le
                  nom du contact, jamais renommable ; seul un groupe (3+
                  personnes) peut recevoir un nom. -->
-            @if (conversationActiveEstGroupe()) {
-              <button type="button" class="lien-titre" title="Renommer le groupe" (click)="renommer()">✏️</button>
+            @if (conversationActiveEstGroupe() && !renommageEnCours() && auth.peut('messagerie.creer_conversation')) {
+              <button type="button" class="btn ghost sm" title="Donner un nom à ce groupe" (click)="renommer()">Renommer</button>
             }
           </div>
           <div class="messages" #zoneMessages>
@@ -319,8 +327,8 @@ import { ROLES_LIMITES } from '../../core/roles';
        que le défilement automatique n'avait aucun effet mesurable. */
     .fil{padding:16px;height:78vh;display:flex;flex-direction:column}
     .fil-entete{display:flex;align-items:center;gap:6px;font-weight:700;font-size:var(--fs-md);padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--line)}
-    .lien-titre{background:none;border:none;cursor:pointer;font-size:var(--fs-sm);opacity:.5;padding:2px 4px}
-    .lien-titre:hover{opacity:1}
+    .titre-edit{margin:0;flex:1;min-width:0;max-width:340px;padding:6px 10px;font-size:var(--fs-base)}
+    .titre-err{font-size:var(--fs-sm)}
     .point{display:inline-block;width:9px;height:9px;border-radius:50%;background:#4caf7d;flex-shrink:0}
     .point-off{background:#9aa5b1}
     .plus-anciens{align-self:center;background:none;border:none;color:var(--slate);text-decoration:underline;font-size:var(--fs-sm);cursor:pointer;padding:4px;margin-bottom:6px}
@@ -459,13 +467,26 @@ export class MessagerieComponent implements OnInit, OnDestroy {
     this.messagerie.chargerMessagesPlusAnciens();
   }
 
+  // 20/12/2026 — renommage dans l'en-tête (champ + Enregistrer/Annuler) au lieu d'une boîte prompt() du navigateur, avec message d'erreur.
+  readonly renommageId = signal<string | null>(null);
+  /** Le champ n'est ouvert que sur la conversation où l'on a cliqué : changer de conversation le ferme. */
+  renommageEnCours(): boolean { return !!this.renommageId() && this.renommageId() === this.messagerie.conversationActiveId(); }
+  readonly renommageEnvoi = signal(false);
+  readonly titreSaisi = signal('');
+  readonly erreurRenommage = signal('');
   renommer(): void {
+    this.erreurRenommage.set('');
+    this.titreSaisi.set(this.conversationActive()?.titre ?? '');
+    this.renommageId.set(this.messagerie.conversationActiveId());
+  }
+  annulerRenommer(): void { this.renommageId.set(null); this.erreurRenommage.set(''); }
+  enregistrerTitre(): void {
     const id = this.messagerie.conversationActiveId();
-    if (!id) return;
-    const nouveau = prompt('Nouveau titre de la conversation (laisser vide pour revenir aux noms des participants) :', this.titreActif());
-    if (nouveau === null) return;
-    this.messagerie.renommerConversation(id, nouveau.trim() || null).subscribe({
-      next: () => this.messagerie.rafraichirConversations(),
+    if (!id || this.renommageEnvoi()) return;
+    this.renommageEnvoi.set(true);
+    this.messagerie.renommerConversation(id, this.titreSaisi().trim() || null).subscribe({
+      next: () => { this.renommageEnvoi.set(false); this.renommageId.set(null); this.erreurRenommage.set(''); this.messagerie.rafraichirConversations(); },
+      error: (e) => { this.renommageEnvoi.set(false); this.erreurRenommage.set(e?.error?.error ?? 'Impossible de renommer le groupe.'); },
     });
   }
 

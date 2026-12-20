@@ -5244,3 +5244,7 @@ Question de l'utilisateur : « y a-t-il un moyen pour qu'on atterrisse exactemen
 - Dossiers : la pastille « À facturer / En attente / Toujours pas facturé » devient un lien (`/facturation?facturer=<id>`) pour qui a `factures.creer` ; Facturation présélectionne le dossier et préremplit l'objet (montant à saisir).
 - **Déployé le 19/12/2026** : API `juria-00264-hmp`, web `juria-web-00356-5dv`. Vérifs : `/health` 200, `/` 200. Aucune migration.
 - **Correction d'affichage déployée le 19/12/2026** (en-tête des filtres de Dépenses : « Tous les mois » sur une ligne, champs mois/dates à largeur fixe, « Du … au … » groupé) : web `juria-web-00357-zbg`, `/` 200. API inchangée (`juria-00264-hmp`).
+
+## 20/12/2026 — Messagerie : bouton « Renommer » visible (non déployé)
+- Le crayon ✏️ + boîte `prompt()` est remplacé par un bouton « Renommer » (groupes de 3+ seulement, `messagerie.creer_conversation`) qui ouvre un champ dans l'en-tête avec Enregistrer / Annuler (Entrée / Échap) et un message d'erreur visible. Le champ se ferme si l'on change de conversation. Front seul ; vérifié à l'écran en local (renommage, liste mise à jour).
+- **Déployé le 20/12/2026** : web `juria-web-00358-7q5`, `/` 200 (1re tentative interrompue par l'arrêt de Docker, sans effet en production). API inchangée (`juria-00264-hmp`).
