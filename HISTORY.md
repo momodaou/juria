@@ -5248,3 +5248,6 @@ Question de l'utilisateur : « y a-t-il un moyen pour qu'on atterrisse exactemen
 ## 20/12/2026 — Messagerie : bouton « Renommer » visible (non déployé)
 - Le crayon ✏️ + boîte `prompt()` est remplacé par un bouton « Renommer » (groupes de 3+ seulement, `messagerie.creer_conversation`) qui ouvre un champ dans l'en-tête avec Enregistrer / Annuler (Entrée / Échap) et un message d'erreur visible. Le champ se ferme si l'on change de conversation. Front seul ; vérifié à l'écran en local (renommage, liste mise à jour).
 - **Déployé le 20/12/2026** : web `juria-web-00358-7q5`, `/` 200 (1re tentative interrompue par l'arrêt de Docker, sans effet en production). API inchangée (`juria-00264-hmp`).
+
+## 21/12/2026 — Suivi des connexions : décisions (en réserve, rien codé)
+- Reprise du sujet mis en réserve le 25/10/2026 ; l'utilisateur tranche : (1) rapport global et « Qui est connecté » réservés aux **associés** ; (2) **tout le personnel** suivi ; (3) note d'information au personnel **plus tard**. Autre priorité en cours : le sujet est remis en réserve. Recommandation inchangée (étape 1 : page « Mon activité » + écran « Qui est connecté » + rapport hebdomadaire global, régularité en 3 catégories, sans classement ; étape 2 : e-mail hebdomadaire individuel).
