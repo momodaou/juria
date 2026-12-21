@@ -2,6 +2,7 @@ import { Component, inject, signal, OnInit } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
+import { optionsMois } from '../../core/mois';
 import { AuthService } from '../../core/auth.service';
 import { MenuActionsComponent, ActionMenuItem } from '../../core/menu-actions.component';
 import { libelleRole } from '../../core/roles';
@@ -75,7 +76,9 @@ import { Router } from '@angular/router';
           <option value="semaine">Par semaine</option>
         </select>
         @if (periodeType() === 'mois') {
-          <input class="sel" type="month" [ngModel]="periodeMois" (ngModelChange)="changerPeriodeMois($event)" name="periodeMoisSel" />
+          <select class="sel" [ngModel]="periodeMois" (ngModelChange)="changerPeriodeMois($event)" name="periodeMoisSel">
+            @for (m of optionsMois(periodeMois); track m.code) { <option [value]="m.code">{{ m.libelle }}</option> }
+          </select>
         } @else {
           <input class="sel" type="week" [ngModel]="periodeSemaine" (ngModelChange)="changerPeriodeSemaine($event)" name="periodeSemaineSel" />
         }
@@ -450,6 +453,7 @@ export class CabinetComponent implements OnInit {
   // audit Cabinet demandé par l'utilisateur — voir CLAUDE.md/HISTORY.md).
   readonly pointageMembreId = signal('');
   readonly periodeType = signal<'mois' | 'semaine'>('mois');
+  readonly optionsMois = optionsMois;
   periodeMois = new Date().toISOString().slice(0, 7);
   periodeSemaine = this.semaineISO(new Date());
   readonly bulletins = signal<any[]>([]);

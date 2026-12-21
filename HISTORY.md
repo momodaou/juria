@@ -5258,3 +5258,7 @@ Question de l'utilisateur : « y a-t-il un moyen pour qu'on atterrisse exactemen
 - Engagement sur caisse : champ « Date de la dépense » (le serveur l'acceptait déjà, le formulaire l'omettait : toute dépense était datée du jour, rendant impossible la saisie de novembre). Vérifié en local : dotation de novembre + dépense datée du 10/11 → comptée dans novembre (solde 95 000), décembre intact.
 - État mensuel des charges : analyse donnée, garde-fous proposés, décision en attente (voir mémoire `juria-caisses-novembre-2026-a-regulariser`).
 - **Déployé le 21/12/2026** : web `juria-web-00359-xmp`, `/` 200. API inchangée (`juria-00264-hmp`).
+
+## 21/12/2026 — Mois : listes déroulantes au lieu de `<input type="month">` (non déployé)
+- Safari n'affiche pas le champ « mois » comme un sélecteur (saisie manuelle « 2026-11 »). Remplacé par une liste de 18 mois en clair (`core/mois.ts`, « Décembre 2026 ») : liste des dépenses (+ « Tous les mois », boutons ‹ ›), dotation (mois suivant proposé), rapprochement, période de Administratif & RH. Front seul. Reste `type="week"` (semaine) dans Administratif & RH : même limite Safari, non traité.
+- **Déployé le 21/12/2026** : web `juria-web-00360-vr5`, `/` 200. API inchangée (`juria-00264-hmp`).

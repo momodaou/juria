@@ -4,6 +4,7 @@ import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService, MoyenPaiement } from '../../core/api.service';
+import { optionsMois, libelleMois as libelleMoisPartage } from '../../core/mois';
 import { ReglementFormComponent } from '../../core/reglement-form.component';
 import { AuthService } from '../../core/auth.service';
 import { RaccourcisClavierDirective } from '../../core/raccourcis-clavier.directive';
@@ -255,10 +256,11 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
         }
         <span class="filtre-mois">
           <button type="button" class="btn ghost sm" title="Mois précédent" [disabled]="!filtreMois" (click)="changerMois(-1)">‹</button>
-          <input class="in" type="month" [ngModel]="filtreMois" (ngModelChange)="choisirMois($event)" title="Mois affiché (vider pour tout afficher)" />
+          <select class="in" [ngModel]="filtreMois" (ngModelChange)="choisirMois($event)" title="Mois affiché">
+            <option value="">Tous les mois</option>
+            @for (m of optionsMois(filtreMois); track m.code) { <option [value]="m.code">{{ m.libelle }}</option> }
+          </select>
           <button type="button" class="btn ghost sm" title="Mois suivant" [disabled]="!filtreMois" (click)="changerMois(1)">›</button>
-          @if (filtreMois) { <button type="button" class="lien" (click)="choisirMois('')">Tous les mois</button> }
-          @else { <button type="button" class="lien" (click)="choisirMois(moisDuJour())">Mois en cours</button> }
         </span>
         <span class="filtre-periode">
         <label class="filtre-date">Du <input class="in" type="date" [ngModel]="filtreDu" (ngModelChange)="filtreDu = $event; filtreMois = ''; charger()" /></label>
@@ -486,7 +488,9 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
           Chaque mois est indépendant : le solde non dépensé n'est pas reporté sur le mois suivant.</p>
         <div class="upload" id="formDotation" appRaccourcis (entree)="definirDotation()"
              [entreeActive]="dotationMontant !== null && dotationMontant !== undefined && !dotationEnCours()">
-          <input class="sel" type="month" [(ngModel)]="dotationMois" name="dotationMois" />
+          <select class="sel" [(ngModel)]="dotationMois" name="dotationMois">
+            @for (m of optionsMois(dotationMois, true); track m.code) { <option [value]="m.code">{{ m.libelle }}</option> }
+          </select>
           <input class="sel" id="champDotation" type="number" min="0" [(ngModel)]="dotationMontant" name="dotationMontant" placeholder="Montant (FCFA) — 0 pour remettre à zéro" style="min-width:270px" />
           <button class="btn sm" (click)="definirDotation()" [disabled]="dotationMontant === null || dotationMontant === undefined || dotationEnCours()">{{ dotationEnCours() ? 'Enregistrement…' : 'Enregistrer' }}</button>
         </div>
@@ -567,7 +571,9 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
           <p class="bandeau-filtre">Un rapprochement de {{ libelleMois(rapMois) }} existe déjà (fait le {{ ex.fait_le | date:'dd/MM/yyyy' }}, écart {{ +ex.ecart | number }}). En enregistrer un autre ajoute une ligne à l'historique.</p>
         }
         <div class="upload" appRaccourcis (entree)="rapprocher()" [entreeActive]="rapSoldeReel !== null && !rapEnCours()">
-          <input class="sel" type="month" [ngModel]="rapMois" (ngModelChange)="choisirMoisRap($event)" name="rapMois" title="Mois à rapprocher" />
+          <select class="sel" [ngModel]="rapMois" (ngModelChange)="choisirMoisRap($event)" name="rapMois" title="Mois à rapprocher">
+            @for (m of optionsMois(rapMois); track m.code) { <option [value]="m.code">{{ m.libelle }}</option> }
+          </select>
           <input class="sel" type="number" [(ngModel)]="rapSoldeReel" name="rapSoldeReel" placeholder="Solde réel constaté (FCFA)" style="min-width:220px" />
           <input class="sel" [(ngModel)]="rapNote" name="rapNote" placeholder="Note (facultatif)" style="min-width:240px" />
           <button class="btn sm" (click)="rapprocher()" [disabled]="rapSoldeReel === null || rapEnCours()">{{ rapEnCours() ? 'Enregistrement…' : 'Enregistrer le rapprochement' }}</button>
@@ -678,7 +684,7 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
     tr.annulee td{color:var(--grey);opacity:.62} tr.annulee td:last-child{opacity:1}
     .obs{font-size:var(--fs-2xs);color:var(--grey);font-style:italic;margin-top:2px}
     .filtre-mois,.filtre-periode{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-    .filtre-mois .in{width:140px}
+    .filtre-mois .in{width:auto;min-width:150px}
     .filtre-mois .lien{white-space:nowrap}
     .plus{text-align:center;margin:10px 0 0}
     .filtre-date{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-base);color:var(--grey)}
@@ -1208,10 +1214,8 @@ export class DepensesComponent implements OnInit {
   // Mois rapproché (20/12/2026) : choisi à l'écran (mois en cours par défaut) et envoyé au serveur ; le solde « calculé » affiché est celui de CE mois.
   rapMois = this.moisDuJour();
   readonly soldeRap = signal<any | null>(null);
-  libelleMois(ym: string): string {
-    const [a, m] = ym.split('-').map(Number);
-    return a && m ? new Date(a, m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : '';
-  }
+  readonly optionsMois = optionsMois;
+  libelleMois(ym: string): string { return libelleMoisPartage(ym).toLowerCase(); }
   choisirMoisRap(m: string): void { if (!m) return; this.rapMois = m; this.chargerSoldeRap(); }
   chargerSoldeRap(): void {
     if (!this.auth.peut('depenses.petite_caisse.doter')) return;
