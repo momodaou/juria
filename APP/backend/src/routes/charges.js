@@ -197,6 +197,30 @@ router.delete("/modeles/:id", requirePermission("depenses.creer"), async (req, r
 // ---------------------------------------------------------------------
 // États mensuels
 // ---------------------------------------------------------------------
+// 21/12/2026 — garde-fou « état non établi » : mois pour lesquels aucun état n'existe alors qu'il devrait. Le mois courant à partir du 20 ;
+// le mois précédent jusqu'au 15 (état oublié, cas de décembre 2026). Rien si le catalogue des charges habituelles est vide (processus non
+// utilisé). Pas de rattrapage plus ancien : on ne signale que les deux derniers mois.
+function moisSansEtatCandidats(date) {
+  const ym = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  const jour = date.getUTCDate();
+  const res = [];
+  if (jour >= 20) res.push({ mois: ym(date), apres_fin: false });
+  if (jour <= 15) res.push({ mois: ym(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1))), apres_fin: true });
+  return res;
+}
+router.get("/etats-manquants", requirePermission("depenses.consulter"), async (req, res) => {
+  try {
+    const { rows: [c] } = await pool.query("SELECT count(*)::int AS n FROM charges_modeles WHERE actif");
+    if (!c.n) return res.json([]);
+    const manquants = [];
+    for (const cand of moisSansEtatCandidats(new Date())) {
+      const { rowCount } = await pool.query("SELECT 1 FROM etats_charges WHERE mois = $1::date", [cand.mois + "-01"]);
+      if (!rowCount) manquants.push(cand);
+    }
+    res.json(manquants);
+  } catch (e) { console.error(e); res.status(500).json({ error: "Erreur serveur" }); }
+});
+
 router.get("/etats", requirePermission("depenses.consulter"), async (req, res) => {
   try {
     const { rows } = await pool.query(

@@ -286,6 +286,29 @@ router.get("/", requirePermission("depenses.consulter"), async (req, res) => {
   }
 });
 
+// GET /api/depenses/charge-habituelle?libelle=&beneficiaire=&date_depense=
+// (21/12/2026) — garde-fou de l'état mensuel : signale, sans jamais bloquer, qu'une dépense saisie « de façon classique » ressemble à une
+// charge habituelle du catalogue (libellé qui contient ou est contenu dans celui du modèle, ou même bénéficiaire). Renvoie aussi l'état du
+// mois de la dépense (absent / en_preparation / soumis / clos) pour orienter l'utilisateur vers l'état plutôt que vers la création directe.
+router.get("/charge-habituelle", requirePermission("depenses.creer"), async (req, res) => {
+  const libelle = String(req.query.libelle || "").trim();
+  const beneficiaire = String(req.query.beneficiaire || "").trim();
+  if (libelle.length < 4 && beneficiaire.length < 3) return res.json({ modeles: [], etat: null });
+  try {
+    const { rows: modeles } = await pool.query(
+      `SELECT m.id, m.libelle, m.periodicite FROM charges_modeles m
+       WHERE m.actif AND (
+         (length($1) >= 4 AND length(m.libelle) >= 4 AND (position(lower(m.libelle) in lower($1)) > 0 OR position(lower($1) in lower(m.libelle)) > 0))
+         OR (length($2) >= 3 AND m.beneficiaire IS NOT NULL AND lower(m.beneficiaire) = lower($2)))
+       ORDER BY m.libelle LIMIT 3`, [libelle, beneficiaire]);
+    if (!modeles.length) return res.json({ modeles: [], etat: null });
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date_depense || "")) ? req.query.date_depense : new Date().toISOString().slice(0, 10);
+    const { rows: [etat] } = await pool.query(
+      "SELECT statut, to_char(mois, 'YYYY-MM') AS mois FROM etats_charges WHERE mois = date_trunc('month', $1::date)::date", [d]);
+    res.json({ modeles, etat: etat || { statut: "absent", mois: d.slice(0, 7) } });
+  } catch (e) { console.error(e); res.status(500).json({ error: "Erreur serveur" }); }
+});
+
 // GET /api/depenses/verifier-doublon?libelle=&montant=&date_depense=&dossier_id=
 // (26/09/2026, audit doublons) — signale, sans jamais bloquer, une dépense
 // déjà soumise avec le même libellé/montant/date (2 dépenses réellement

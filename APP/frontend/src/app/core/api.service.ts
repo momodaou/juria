@@ -1039,6 +1039,13 @@ export class ApiService {
     Object.entries(payload).forEach(([k, v]) => { if (v) params.set(k, String(v)); });
     return this.http.get<any[]>(`${this.base}/api/depenses/verifier-doublon?${params.toString()}`);
   }
+  // 21/12/2026 — garde-fous de l'état mensuel des charges.
+  chargeHabituelle(payload: { libelle?: string; beneficiaire?: string; date_depense?: string }): Observable<{ modeles: { id: string; libelle: string; periodicite: string }[]; etat: { statut: string; mois: string } | null }> {
+    const params = new URLSearchParams();
+    Object.entries(payload).forEach(([k, v]) => { if (v) params.set(k, String(v)); });
+    return this.http.get<any>(`${this.base}/api/depenses/charge-habituelle?${params.toString()}`);
+  }
+  etatsChargesManquants(): Observable<{ mois: string; apres_fin: boolean }[]> { return this.http.get<any[]>(`${this.base}/api/charges/etats-manquants`); }
   decisionDepense(id: string, payload: { statut: 'validee' | 'rejetee'; motif_rejet?: string; mode_paiement?: string; compte_id?: string | null; references?: any }): Observable<any> {
     return this.http.post<any>(`${this.base}/api/depenses/${id}/decision`, payload);
   }

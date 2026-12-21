@@ -1,5 +1,5 @@
 import { Component, inject, signal, OnInit } from '@angular/core';
-import { skip } from 'rxjs';
+import { skip, forkJoin, of, catchError } from 'rxjs';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -211,14 +211,35 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
           <div class="doublon">
             <b>⚠ Une dépense très proche existe déjà :</b>
             @for (d of doublonsDepense(); track d.id) { <p>{{ d.libelle }} — {{ d.montant | number }} FCFA — {{ d.date_depense | date:'dd/MM/yyyy' }} ({{ d.statut }})</p> }
+            @if (!chargeHab()) {
+              <div class="btns">
+                <button class="btn ghost" (click)="doublonsDepense.set([])">Annuler, je vérifie</button>
+                <button class="btn" (click)="creerQuandMeme()" [disabled]="creationEnCours()">Soumettre quand même</button>
+              </div>
+            }
+          </div>
+        }
+        @if (chargeHab(); as ch) {
+          <div class="doublon">
+            <b>⚠ Cela ressemble à une charge habituelle du cabinet :</b>
+            @for (m of ch.modeles; track m.id) { <p>{{ m.libelle }} ({{ m.periodicite }})</p> }
+            <p>{{ messageEtatCharge(ch.etat) }} Les charges habituelles se présentent normalement dans l'<b>état mensuel des charges</b>, pour être validées avant paiement.
+              <a class="lien" routerLink="/depenses/etat-charges" [queryParams]="{ mois: ch.etat?.mois }">Ouvrir l'état</a></p>
             <div class="btns">
-              <button class="btn ghost" (click)="doublonsDepense.set([])">Annuler, je vérifie</button>
+              <button class="btn ghost" (click)="annulerAvertissements()">Annuler, je passe par l'état</button>
               <button class="btn" (click)="creerQuandMeme()" [disabled]="creationEnCours()">Soumettre quand même</button>
             </div>
           </div>
         }
         @if (erreur()) { <p class="err">{{ erreur() }}</p> }
       </section>
+    }
+
+    @for (m of etatsManquants(); track m.mois) {
+      <p class="bandeau-filtre">
+        @if (m.apres_fin) { L'état des charges de <b>{{ libelleMois(m.mois) }}</b> n'a pas été établi. } @else { L'état des charges de <b>{{ libelleMois(m.mois) }}</b> n'est pas encore établi : il est à préparer avant la fin du mois. }
+        <a class="lien" routerLink="/depenses/etat-charges" [queryParams]="{ mois: m.mois }">Ouvrir l'état</a>
+      </p>
     }
 
     <section class="panel">
@@ -903,6 +924,7 @@ export class DepensesComponent implements OnInit {
     this.charger();
     this.api.moyensDecaissement().subscribe({ next: (m) => this.catalogue.set(m), error: () => {} });
     this.chargerCaisse();
+    if (this.auth.peut('depenses.decision') || this.auth.peut('depenses.creer')) this.api.etatsChargesManquants().subscribe({ next: (m) => this.etatsManquants.set(m), error: () => {} });
     if (this.auth.peut('depenses.petite_caisse.doter')) { this.chargerRapprochements(); this.chargerDotations(); }
     this.chargerAchatsVignettes();
     this.chargerUtilisationsVignettes();
@@ -1047,14 +1069,34 @@ export class DepensesComponent implements OnInit {
   creer(): void {
     this.erreur.set('');
     this.doublonsDepense.set([]);
-    this.api.verifierDoublonDepense(this.form).subscribe({
-      next: (d) => { if (d.length) this.doublonsDepense.set(d); else this.creerReellement(); },
-      error: () => this.creerReellement(),
+    this.chargeHab.set(null);
+    // Deux contrôles qui n'empêchent jamais la création : dépense très proche déjà saisie ; charge habituelle (état mensuel).
+    forkJoin({
+      doublons: this.api.verifierDoublonDepense(this.form).pipe(catchError(() => of([] as any[]))),
+      charge: this.api.chargeHabituelle({ libelle: this.form.libelle, beneficiaire: this.form.beneficiaire, date_depense: this.form.date_depense }).pipe(catchError(() => of(null))),
+    }).subscribe(({ doublons, charge }) => {
+      // Une dépense liée à une échéance fiscale ou sociale ne passe pas par l'état : pas d'avertissement « charge habituelle ».
+      const ch = charge && charge.modeles.length && !this.echeanceEnCours() ? charge : null;
+      if (doublons.length || ch) { this.doublonsDepense.set(doublons); this.chargeHab.set(ch); } else this.creerReellement();
     });
   }
+  readonly chargeHab = signal<{ modeles: { id: string; libelle: string; periodicite: string }[]; etat: { statut: string; mois: string } | null } | null>(null);
+  readonly etatsManquants = signal<{ mois: string; apres_fin: boolean }[]>([]);
+  messageEtatCharge(etat: { statut: string; mois: string } | null): string {
+    if (!etat) return '';
+    const m = libelleMoisPartage(etat.mois).toLowerCase();
+    switch (etat.statut) {
+      case 'absent': return `L'état des charges de ${m} n'est pas encore établi : créez-le pour y retrouver cette charge.`;
+      case 'en_preparation': return `L'état des charges de ${m} est en préparation : ajoutez-y cette charge plutôt que de la créer ici.`;
+      case 'soumis': return `L'état des charges de ${m} est déjà soumis aux associés.`;
+      default: return `L'état des charges de ${m} est clos.`;
+    }
+  }
+  annulerAvertissements(): void { this.doublonsDepense.set([]); this.chargeHab.set(null); }
 
   creerQuandMeme(): void {
     this.doublonsDepense.set([]);
+    this.chargeHab.set(null);
     this.creerReellement();
   }
 
@@ -1067,6 +1109,7 @@ export class DepensesComponent implements OnInit {
         this.form = { type: 'ponctuelle', categorie: 'autre', nature: 'cabinet' };
         this.echeanceEnCours.set(null);
         this.doublonsDepense.set([]);
+        this.chargeHab.set(null);
         this.charger();
         this.chargerCaisse();
         this.chargerEcheancesFiscales();
