@@ -101,6 +101,7 @@ Permissions : table `permissions_role` + catalogue statique `backend/src/permiss
 - **Messagerie : participants cochés (déployé le 08/12/2026 : web juria-web-00355-pk7)** : cases à cocher + recherche + étiquettes pour créer un groupe (fin du Cmd + clic). Détail : `HISTORY.md` (08/12/2026).
 - **Dépenses par mois + pastille Honoraires cliquable (déployé le 19/12/2026 : API juria-00264-hmp, web juria-web-00357-zbg)** : mois en cours par défaut, « Afficher plus », totaux sur toute la sélection (`avec_total=1`) ; pastille « à facturer » → `/facturation?facturer=<id>`. Détail : `HISTORY.md` (19/12/2026).
 - **Messagerie : bouton « Renommer » (déployé le 20/12/2026 : web juria-web-00358-7q5)** : champ dans l'en-tête à la place du crayon + `prompt()`, groupes de 3+ seulement. Détail : `HISTORY.md` (20/12/2026).
+- **Caisses : rapprochement par mois + date à l'engagement (déployé le 21/12/2026 : web juria-web-00359-xmp)** : sélecteur de mois dans la tuile de rapprochement (solde calculé du mois choisi), champ « Date de la dépense » dans « engager une dépense ». Détail : `HISTORY.md` (21/12/2026).
 
 ## Notes pour les futures sessions Claude
 - Avant toute action structurante, consigner l'entrée dans `HISTORY.md`.

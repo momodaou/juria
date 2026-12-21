@@ -5251,3 +5251,10 @@ Question de l'utilisateur : « y a-t-il un moyen pour qu'on atterrisse exactemen
 
 ## 21/12/2026 — Suivi des connexions : décisions (en réserve, rien codé)
 - Reprise du sujet mis en réserve le 25/10/2026 ; l'utilisateur tranche : (1) rapport global et « Qui est connecté » réservés aux **associés** ; (2) **tout le personnel** suivi ; (3) note d'information au personnel **plus tard**. Autre priorité en cours : le sujet est remis en réserve. Recommandation inchangée (étape 1 : page « Mon activité » + écran « Qui est connecté » + rapport hebdomadaire global, régularité en 3 catégories, sans classement ; étape 2 : e-mail hebdomadaire individuel).
+
+## 21/12/2026 — Caisses : rapprochement par mois, date à l'engagement (non déployé)
+- Constat de l'utilisateur : le rapprochement n'indiquait pas sa période (le serveur prenait toujours le mois en cours) ; novembre 2026 n'a jamais été renseigné. Dépenses engagées physiquement non saisies, caisses non dotées en décembre.
+- Rapprochement : sélecteur de mois dans la tuile, texte « Rapprochement du mois de … : dotation − dépenses = solde calculé » pour CE mois, avertissement si un rapprochement du mois existe déjà ; le mois est envoyé au serveur (déjà accepté). Front seul.
+- Engagement sur caisse : champ « Date de la dépense » (le serveur l'acceptait déjà, le formulaire l'omettait : toute dépense était datée du jour, rendant impossible la saisie de novembre). Vérifié en local : dotation de novembre + dépense datée du 10/11 → comptée dans novembre (solde 95 000), décembre intact.
+- État mensuel des charges : analyse donnée, garde-fous proposés, décision en attente (voir mémoire `juria-caisses-novembre-2026-a-regulariser`).
+- **Déployé le 21/12/2026** : web `juria-web-00359-xmp`, `/` 200. API inchangée (`juria-00264-hmp`).

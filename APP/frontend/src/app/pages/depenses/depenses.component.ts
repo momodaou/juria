@@ -534,6 +534,7 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
             </div>
           }
           <div><label>Bénéficiaire <span style="color:#b13a36">*</span></label><input class="in" maxlength="160" [(ngModel)]="engagement.beneficiaire" name="engBeneficiaire" placeholder="Fournisseur ou personne payée" /></div>
+          <div><label>Date de la dépense</label><input class="in" type="date" [(ngModel)]="engagement.date_depense" name="engDate" [max]="aujourdhui" title="Date réelle de la dépense (le mois doit avoir une dotation) ; vide = aujourd'hui" /></div>
           <app-reglement-form sens="decaissement" cleMode="mode_paiement" [modele]="engagement" [catalogue]="catalogue()" (validite)="engagementValide.set($event)"></app-reglement-form>
           @if (onglet() !== 'procedure') {
           <div>
@@ -559,8 +560,14 @@ import { DocumentPreviewService } from '../../core/document-preview.service';
     @if ((onglet() === 'caisse' || onglet() === 'procedure') && auth.peut('depenses.petite_caisse.doter')) {
       <section class="panel">
         <h3>{{ nomCaisse() }} — rapprochement mensuel</h3>
-        <p class="muted">Comparez le solde calculé par JURIA (<b>{{ caisseActive()?.solde ?? 0 | number }} FCFA</b>) au solde réel du porte-monnaie mobile money (relevé de l'opérateur) ou au comptage des espèces.</p>
+        <p class="muted">Rapprochement du mois de <b>{{ libelleMois(rapMois) }}</b> : comparez le solde calculé par JURIA pour ce mois
+          (<b>{{ soldeRap()?.solde ?? 0 | number }} FCFA</b> = dotation {{ soldeRap()?.dotation ?? 0 | number }} − dépenses {{ soldeRap()?.depense ?? 0 | number }})
+          au solde réel du porte-monnaie mobile money (relevé de l'opérateur) ou au comptage des espèces.</p>
+        @if (rapExistant(); as ex) {
+          <p class="bandeau-filtre">Un rapprochement de {{ libelleMois(rapMois) }} existe déjà (fait le {{ ex.fait_le | date:'dd/MM/yyyy' }}, écart {{ +ex.ecart | number }}). En enregistrer un autre ajoute une ligne à l'historique.</p>
+        }
         <div class="upload" appRaccourcis (entree)="rapprocher()" [entreeActive]="rapSoldeReel !== null && !rapEnCours()">
+          <input class="sel" type="month" [ngModel]="rapMois" (ngModelChange)="choisirMoisRap($event)" name="rapMois" title="Mois à rapprocher" />
           <input class="sel" type="number" [(ngModel)]="rapSoldeReel" name="rapSoldeReel" placeholder="Solde réel constaté (FCFA)" style="min-width:220px" />
           <input class="sel" [(ngModel)]="rapNote" name="rapNote" placeholder="Note (facultatif)" style="min-width:240px" />
           <button class="btn sm" (click)="rapprocher()" [disabled]="rapSoldeReel === null || rapEnCours()">{{ rapEnCours() ? 'Enregistrement…' : 'Enregistrer le rapprochement' }}</button>
@@ -979,6 +986,7 @@ export class DepensesComponent implements OnInit {
   caisseActive(): any | null { return this.onglet() === 'procedure' ? this.caisseProc() : this.caisse(); }
   nomCaisse(): string { return this.onglet() === 'procedure' ? 'Frais de justice & débours' : 'Petite caisse'; }
   nomCaisseMin(): string { return this.onglet() === 'procedure' ? 'frais de justice & débours' : 'petite caisse'; }
+  readonly aujourdhui = new Date().toISOString().slice(0, 10);
   private engagementVide(): any {
     return this.onglet() === 'procedure'
       ? { nature: 'dossier', mode_paiement: 'especes', refacturable_client: false }
@@ -1012,6 +1020,7 @@ export class DepensesComponent implements OnInit {
   chargerCaisse(): void {
     this.api.petiteCaisse(this.moisCourant).subscribe({ next: (c) => this.caisse.set(c) });
     this.api.petiteCaisse(this.moisCourant, 'procedure').subscribe({ next: (c) => this.caisseProc.set(c), error: () => {} });
+    this.chargerSoldeRap();
   }
 
   // 28/09/2026 — audit menu par menu : catégorie/statut affichés en code
@@ -1194,11 +1203,27 @@ export class DepensesComponent implements OnInit {
   readonly rapEnCours = signal(false);
   chargerRapprochements(): void {
     this.api.rapprochementsPetiteCaisse(this.caisseCode()).subscribe({ next: (r) => this.rapprochements.set(r), error: () => {} });
+    this.chargerSoldeRap();
   }
+  // Mois rapproché (20/12/2026) : choisi à l'écran (mois en cours par défaut) et envoyé au serveur ; le solde « calculé » affiché est celui de CE mois.
+  rapMois = this.moisDuJour();
+  readonly soldeRap = signal<any | null>(null);
+  libelleMois(ym: string): string {
+    const [a, m] = ym.split('-').map(Number);
+    return a && m ? new Date(a, m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : '';
+  }
+  choisirMoisRap(m: string): void { if (!m) return; this.rapMois = m; this.chargerSoldeRap(); }
+  chargerSoldeRap(): void {
+    if (!this.auth.peut('depenses.petite_caisse.doter')) return;
+    const n = ++this.numeroSoldeRap;
+    this.api.petiteCaisse(`${this.rapMois}-01`, this.caisseCode()).subscribe({ next: (c) => { if (n === this.numeroSoldeRap) this.soldeRap.set(c); }, error: () => {} });
+  }
+  private numeroSoldeRap = 0;
+  rapExistant(): any | undefined { return this.rapprochements().find((r) => String(r.mois).slice(0, 7) === this.rapMois); }
   rapprocher(): void {
     if (this.rapSoldeReel === null || this.rapEnCours()) return;
     this.rapEnCours.set(true);
-    this.api.rapprocherPetiteCaisse({ solde_reel: this.rapSoldeReel, note: this.rapNote || undefined, caisse: this.caisseCode() }).subscribe({
+    this.api.rapprocherPetiteCaisse({ solde_reel: this.rapSoldeReel, note: this.rapNote || undefined, mois: `${this.rapMois}-01`, caisse: this.caisseCode() }).subscribe({
       next: () => { this.rapEnCours.set(false); this.rapSoldeReel = null; this.rapNote = ''; this.chargerRapprochements(); },
       error: (e) => { this.rapEnCours.set(false); this.erreur.set(e?.error?.error ?? 'Enregistrement impossible.'); },
     });
