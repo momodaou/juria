@@ -346,7 +346,7 @@ function applatirContexte(ctx) {
     dossier_date_ouverture: d.date_ouverture_origine || d.date_ouverture ? fmtDate(d.date_ouverture_origine || d.date_ouverture) : A_COMPLETER,
     dossier_responsable: ctx.responsable || A_COMPLETER,
     dossier_mode_honoraires: d.mode_honoraires || "à convenir",
-    dossier_montant_convenu: d.montant_convenu_xof ? `${Number(d.montant_convenu_xof).toLocaleString("fr-FR")} FCFA` : "à convenir",
+    dossier_montant_convenu: d.montant_convenu_xof ? `${Number(d.montant_convenu_xof).toLocaleString("fr-FR")} ${d.montant_convenu_devise && d.montant_convenu_devise !== "XOF" ? d.montant_convenu_devise : "FCFA"}` : "à convenir",
     n_ref: ctx.nRef || A_COMPLETER,
     avocats_dossier: avocatsDossier.length
       ? `${avocatsDossier.length > 1 ? "Maîtres" : "Maître"} ${avocatsDossier.length > 1 ? `${avocatsDossier.slice(0, -1).join(", ")} et ${avocatsDossier[avocatsDossier.length - 1]}` : avocatsDossier[0]}`

@@ -600,6 +600,7 @@ router.get("/:id", async (req, res) => {
     const dossier = { ...d.rows[0], a_facture: Number(d.rows[0].cumul_xof) > 0, voit_honoraires: voit };
     if (!voit) {
       dossier.montant_convenu_xof = null;
+      dossier.montant_convenu_devise = null;
       dossier.mode_honoraires_precision = null;
       dossier.cumul_xof = null;
     } else {
@@ -920,6 +921,15 @@ router.post("/", requirePermission("dossiers.creer"), async (req, res) => {
     if (b.montant_convenu != null && !MODES_MONTANT_CONVENU.includes(modeEffectif)) {
       return res.status(400).json({ error: "Montant convenu non applicable à ce mode d'honoraires (réservé à forfait/consultation)." });
     }
+    // Devise du montant convenu (FCFA par défaut) : indépendante de l'option multi-devises du dossier.
+    const deviseConvenue = String(b.montant_convenu_devise || "XOF").toUpperCase();
+    if (deviseConvenue !== "XOF") {
+      const { rows: [dv] } = await pool.query("SELECT 1 FROM devises WHERE code = $1 AND actif", [deviseConvenue]);
+      if (!dv) return res.status(400).json({ error: `Devise inconnue ou inactive : ${deviseConvenue}` });
+      if (!(await modifieHonoraires(req.user))) {
+        return res.status(403).json({ error: "La devise du montant convenu est à déterminer par un associé." });
+      }
+    }
 
     const erreurAvocat = await verifierResponsableEstAvocat(pool, b.responsable_id);
     if (erreurAvocat) return res.status(400).json({ error: erreurAvocat });
@@ -965,8 +975,8 @@ router.post("/", requirePermission("dossiers.creer"), async (req, res) => {
           montant_litige, montant_litige_sens, montant_litige_sens_precision, mode_honoraires, urgence, responsable_id, pro_bono,
           objet, statut_procedure, statut_procedure_precision, intermediaire,
           code_matiere, couleur_chemise, date_ouverture_origine,
-          mode_honoraires_precision, montant_convenu_xof, cree_par)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8::sens_montant_litige,'indetermine'),$9,$10,COALESCE($11::urgence_niveau,'moyenne'),$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+          mode_honoraires_precision, montant_convenu_xof, montant_convenu_devise, cree_par)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,COALESCE($8::sens_montant_litige,'indetermine'),$9,$10,COALESCE($11::urgence_niveau,'moyenne'),$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
        RETURNING id, numero, intitule, pro_bono, code_matiere, couleur_chemise`,
       [num, b.intitule, b.client_id, b.pole, b.matiere, b.juridiction,
        b.montant_litige, b.montant_litige_sens || null, b.montant_litige_sens_precision || null, modeEffectif, b.urgence, b.responsable_id, proBono,
@@ -974,6 +984,7 @@ router.post("/", requirePermission("dossiers.creer"), async (req, res) => {
        codeMatiere, couleurChemise, b.date_ouverture_origine || null,
        modeEffectif === "autre" ? b.mode_honoraires_precision.trim() : null,
        MODES_MONTANT_CONVENU.includes(modeEffectif) ? (b.montant_convenu ?? null) : null,
+       MODES_MONTANT_CONVENU.includes(modeEffectif) && b.montant_convenu != null ? deviseConvenue : "XOF",
        req.user.sub]
     );
     // Deux créations simultanées peuvent obtenir le même numéro généré : on
@@ -1143,7 +1154,7 @@ router.put("/:id", requirePermission("dossiers.modifier"), async (req, res) => {
     // client_id/mode_honoraires, nécessaires à ce calcul si le corps de la
     // requête ne les fournit pas.
     const { rows: [avant] } = await pool.query(
-      `SELECT ${CHAMPS_PROCEDURAUX_DOSSIER.join(", ")}, couleur_chemise, montant_convenu_xof AS montant_actuel FROM dossiers WHERE id = $1`,
+      `SELECT ${CHAMPS_PROCEDURAUX_DOSSIER.join(", ")}, couleur_chemise, montant_convenu_xof AS montant_actuel, montant_convenu_devise AS devise_actuelle FROM dossiers WHERE id = $1`,
       [req.params.id]
     );
     if (!avant) return res.status(404).json({ error: "Dossier introuvable" });
@@ -1169,6 +1180,17 @@ router.put("/:id", requirePermission("dossiers.modifier"), async (req, res) => {
     if (montantChange(b.montant_convenu, avant.montant_actuel) && !(await modifieHonoraires(req.user))) {
       return res.status(403).json({ error: "Seuls les associés et l'administration générale modifient le montant convenu." });
     }
+    let deviseConvenue = null;
+    if (b.montant_convenu_devise) {
+      deviseConvenue = String(b.montant_convenu_devise).toUpperCase();
+      if (deviseConvenue !== avant.devise_actuelle) {
+        if (!(await modifieHonoraires(req.user))) {
+          return res.status(403).json({ error: "Seuls les associés et l'administration générale modifient la devise du montant convenu." });
+        }
+        const { rows: [dv] } = await pool.query("SELECT 1 FROM devises WHERE code = $1 AND actif", [deviseConvenue]);
+        if (!dv) return res.status(400).json({ error: `Devise inconnue ou inactive : ${deviseConvenue}` });
+      }
+    }
     // Qui ne voit pas la précision la reçoit vide : elle ne doit pas être effacée à l'enregistrement.
     if (!String(b.mode_honoraires_precision ?? "").trim()) b.mode_honoraires_precision = null;
     if (b.montant_convenu != null && !MODES_MONTANT_CONVENU.includes(modeEffectif ?? avant.mode_honoraires)) {
@@ -1176,7 +1198,7 @@ router.put("/:id", requirePermission("dossiers.modifier"), async (req, res) => {
     }
 
     const clauseConcurrence = b.maj_le_attendu != null
-      ? "AND date_trunc('milliseconds', maj_le) = date_trunc('milliseconds', $26::timestamptz)"
+      ? "AND date_trunc('milliseconds', maj_le) = date_trunc('milliseconds', $27::timestamptz)"
       : "";
     const params = [b.intitule, b.pole, b.matiere, b.juridiction, b.montant_litige,
       modeEffectif, b.urgence, b.responsable_id, b.phase, b.statut, b.objet, b.numero_role,
@@ -1188,6 +1210,7 @@ router.put("/:id", requirePermission("dossiers.modifier"), async (req, res) => {
       b.date_ouverture_origine || null,
       b.mode_honoraires_precision ?? null,
       b.montant_convenu ?? null,
+      deviseConvenue,
       req.params.id];
     if (b.maj_le_attendu != null) params.push(b.maj_le_attendu);
 
@@ -1216,8 +1239,9 @@ router.put("/:id", requirePermission("dossiers.modifier"), async (req, res) => {
          date_ouverture_origine = COALESCE($22::date, date_ouverture_origine),
          mode_honoraires_precision = COALESCE($23, mode_honoraires_precision),
          montant_convenu_xof = COALESCE($24, montant_convenu_xof),
+         montant_convenu_devise = COALESCE($25, montant_convenu_devise),
          maj_le = now()
-       WHERE id = $25 ${clauseConcurrence}
+       WHERE id = $26 ${clauseConcurrence}
        RETURNING id, numero, intitule, statut, phase, code_matiere, couleur_chemise, client_id, maj_le,
                  responsable_id, statut_procedure, statut_procedure_precision, juridiction,
                  numero_role, objet, montant_litige, montant_litige_sens, mode_honoraires`;

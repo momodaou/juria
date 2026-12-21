@@ -6456,3 +6456,6 @@ INSERT INTO permissions_role (role, action_code, autorise)
 SELECT p.role, 'factures.voir_restreintes', p.role::text IN ('associe','associe_fondateur','admin_general','comptable','assistant_comptable')
 FROM (SELECT DISTINCT role FROM permissions_role) AS p
 ON CONFLICT (role, action_code) DO NOTHING;
+
+-- Devise du montant d'honoraires convenu (21/12/2026) : montant_convenu_xof est exprimé dans cette devise (FCFA par défaut).
+ALTER TABLE dossiers ADD COLUMN IF NOT EXISTS montant_convenu_devise CHAR(3) NOT NULL DEFAULT 'XOF' REFERENCES devises(code);

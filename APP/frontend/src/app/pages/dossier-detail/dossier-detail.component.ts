@@ -12,6 +12,7 @@ import { libelleRole } from '../../core/roles';
 import { LibellePipe } from '../../core/libelles';
 import { ApporteursPanelComponent } from '../../core/apporteurs-panel.component';
 import { DossierPickerComponent } from '../../core/dossier-picker.component';
+import { DEVISES_HONORAIRES, libelleDevise, equivalentFcfa } from '../../core/devises';
 import { LIBELLES_DEGRE, numProcedure, mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../core/procedures';
 
 @Component({
@@ -90,7 +91,7 @@ import { LIBELLES_DEGRE, numProcedure, mentionProcedure, mentionProcedureUtile, 
               <div class="montant-sens">({{ d.mode_honoraires_precision }})</div>
             }
             @if (d.montant_convenu_xof) {
-              <div class="montant-sens">Montant convenu : {{ d.montant_convenu_xof | number }} FCFA</div>
+              <div class="montant-sens">Montant convenu : {{ d.montant_convenu_xof | number }} {{ libelleDevise(d.montant_convenu_devise) }}@if (equivalent(d); as eq) { (≈ {{ eq | number }} FCFA) }</div>
             }
             @if (d.mode_honoraires === 'abonnement') {
               <div class="montant-sens">
@@ -390,9 +391,14 @@ import { LIBELLES_DEGRE, numProcedure, mentionProcedure, mentionProcedureUtile, 
             }
             @if (['forfait','consultation'].includes(edit.mode_honoraires)) {
               <div>
-                <label>Montant convenu avec le client (FCFA)</label>
+                <label>Montant convenu avec le client</label>
                 @if (auth.peut('honoraires.modifier')) {
-                  <input class="in" type="number" min="0" [(ngModel)]="edit.montant_convenu" name="editMontantConvenu" />
+                  <div style="display:flex;gap:8px">
+                    <input class="in" type="number" min="0" [(ngModel)]="edit.montant_convenu" name="editMontantConvenu" style="flex:1;min-width:0" />
+                    <select class="in" [(ngModel)]="edit.montant_convenu_devise" name="editMontantConvenuDevise" style="width:150px">
+                      @for (dv of devisesHonoraires; track dv.code) { <option [value]="dv.code">{{ dv.libelle }}</option> }
+                    </select>
+                  </div>
                 } @else { <input class="in" disabled name="editMontantVerrouille" placeholder="Réservé aux associés" /> }
               </div>
             }
@@ -1451,6 +1457,9 @@ export class DossierDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   readonly auth = inject(AuthService);
+  readonly devisesHonoraires = DEVISES_HONORAIRES;
+  readonly libelleDevise = libelleDevise;
+  equivalent(d: any): number | null { return equivalentFcfa(d?.montant_convenu_xof, d?.montant_convenu_devise); }
   private readonly preview = inject(DocumentPreviewService);
   readonly libelleRole = libelleRole;
 
@@ -2749,7 +2758,7 @@ export class DossierDetailComponent implements OnInit {
       intitule: d.intitule, client_id: d.client_id, pole: d.pole, matiere: d.matiere, juridiction: d.juridiction,
       montant_litige: d.montant_litige, montant_litige_sens: d.montant_litige_sens || 'indetermine',
       montant_litige_sens_precision: d.montant_litige_sens_precision, mode_honoraires: this.sousConvention(d) ? 'abonnement' : d.mode_honoraires,
-      mode_honoraires_precision: d.mode_honoraires_precision, montant_convenu: d.montant_convenu_xof,
+      mode_honoraires_precision: d.mode_honoraires_precision, montant_convenu: d.montant_convenu_xof, montant_convenu_devise: d.montant_convenu_devise || 'XOF',
       urgence: d.urgence, phase: d.phase, statut: d.statut, responsable_id: d.responsable_id,
       objet: d.objet, statut_procedure: d.statut_procedure, statut_procedure_precision: d.statut_procedure_precision,
       intermediaire: d.intermediaire, code_matiere: d.code_matiere,

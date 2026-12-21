@@ -1,5 +1,5 @@
 import { Component, inject, signal, OnInit } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
@@ -7,11 +7,12 @@ import { AuthService } from '../../core/auth.service';
 import { ClientPickerComponent } from '../../core/client-picker.component';
 import { libelleRole } from '../../core/roles';
 import { LibellePipe } from '../../core/libelles';
+import { DEVISES_HONORAIRES, equivalentFcfa } from '../../core/devises';
 
 @Component({
   selector: 'app-ouverture',
   standalone: true,
-  imports: [LibellePipe, FormsModule, RouterLink, ClientPickerComponent, DatePipe],
+  imports: [LibellePipe, FormsModule, RouterLink, ClientPickerComponent, DatePipe, DecimalPipe],
   template: `
     <header class="page-head"><h1>Ouverture de dossier</h1></header>
     @if (courrierSource()) {
@@ -331,10 +332,16 @@ import { LibellePipe } from '../../core/libelles';
           }
           @if (MODES_MONTANT_CONVENU.includes(dossier.mode_honoraires)) {
             <div>
-              <label>Montant convenu avec le client (FCFA, facultatif)</label>
+              <label>Montant convenu avec le client (facultatif)</label>
               @if (auth.peut('honoraires.modifier')) {
-                <input class="in" type="number" min="0" [(ngModel)]="dossier.montant_convenu" name="montantConvenu"
-                       placeholder="Ex. 500000">
+                <div style="display:flex;gap:8px">
+                  <input class="in" type="number" min="0" [(ngModel)]="dossier.montant_convenu" name="montantConvenu"
+                         placeholder="Ex. 500000" style="flex:1;min-width:0">
+                  <select class="in" [(ngModel)]="dossier.montant_convenu_devise" name="montantConvenuDevise" style="width:150px">
+                    @for (dv of devisesHonoraires; track dv.code) { <option [value]="dv.code">{{ dv.libelle }}</option> }
+                  </select>
+                </div>
+                @if (equivalentConvenu(); as eq) { <div class="montant-sens">≈ {{ eq | number }} FCFA (parité fixe, à titre indicatif)</div> }
               } @else { <input class="in" disabled name="montantVerrouille" placeholder="À déterminer par un associé"> }
             </div>
           }
@@ -496,11 +503,13 @@ export class OuvertureComponent implements OnInit {
   // permettait de créer un dossier sans jamais vraiment choisir un mode,
   // sans que rien ne le signale. Le placeholder vide du <select> force un
   // choix actif, y compris « Autre » en cas d'urgence.
-  dossier: any = { pole: 'contentieux', mode_honoraires: '', urgence: 'moyenne', pro_bono: false, instance_degre: 'premiere_instance', code_matiere: '', montant_litige_sens: 'indetermine' };
+  dossier: any = { pole: 'contentieux', mode_honoraires: '', urgence: 'moyenne', pro_bono: false, instance_degre: 'premiere_instance', code_matiere: '', montant_litige_sens: 'indetermine', montant_convenu_devise: 'XOF' };
   // 'abonnement' retiré le 09/10/2026 : le montant convenu d'une
   // convention-cadre vit désormais sur la fiche client (une seule somme
   // pour tous les dossiers du client), plus par dossier.
   readonly MODES_MONTANT_CONVENU = ['forfait', 'consultation'];
+  readonly devisesHonoraires = DEVISES_HONORAIRES;
+  equivalentConvenu(): number | null { return equivalentFcfa(this.dossier.montant_convenu, this.dossier.montant_convenu_devise); }
 
   // Intitulé du dossier (30/08/2026, demande utilisateur) — suggéré
   // automatiquement (« Client c/ Partie adverse » en contentieux, client
