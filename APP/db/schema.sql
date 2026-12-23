@@ -6459,3 +6459,9 @@ ON CONFLICT (role, action_code) DO NOTHING;
 
 -- Devise du montant d'honoraires convenu (21/12/2026) : montant_convenu_xof est exprimé dans cette devise (FCFA par défaut).
 ALTER TABLE dossiers ADD COLUMN IF NOT EXISTS montant_convenu_devise CHAR(3) NOT NULL DEFAULT 'XOF' REFERENCES devises(code);
+
+-- Version anglaise (traduction de courtoisie) des factures, 23/12/2026. Idempotente.
+-- traduction_en = { "champs": { "<cle>": { "fr": "texte français au moment de la confirmation", "en": "texte anglais" } } }
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS traduction_en JSONB;
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS traduction_en_validee_le TIMESTAMPTZ;
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS traduction_en_validee_par UUID REFERENCES utilisateurs(id);

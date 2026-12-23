@@ -479,6 +479,35 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                 </td>
               </tr>
             }
+            @if (traductionId() === f.id) {
+              <tr class="edition">
+                <td [attr.colspan]="nbColonnes()">
+                  <b>Version anglaise de la facture {{ f.numero }}</b>
+                  <p class="aide">Traduction de courtoisie, à la demande du client : seule la version française fait foi. Relisez et corrigez chaque texte, puis confirmez. Les libellés fixes (« TOTAL », « TVA »…) sont traduits automatiquement.</p>
+                  @if (traduction(); as t) {
+                    @if (!t.champs.length) { <p class="aide">Aucun texte libre à traduire sur cette facture.</p> }
+                    @for (c of t.champs; track c.cle) {
+                      <div style="margin:8px 0">
+                        <label>{{ c.libelle }}@if (c.a_revoir) { <span class="err"> — le texte français a changé : à revoir</span> }</label>
+                        <div class="aide" style="font-style:italic">{{ c.fr }}</div>
+                        <textarea class="in" rows="2" style="width:100%" [value]="saisieTrad()[c.cle] ?? ''" [disabled]="!t.peut_modifier"
+                                  (input)="majSaisieTrad(c.cle, $any($event.target).value)"></textarea>
+                      </div>
+                    }
+                    @if (t.validee_le) { <p class="aide">Confirmée le {{ t.validee_le | date:'dd/MM/yyyy HH:mm' }}@if (t.validee_par) { par {{ t.validee_par }} }.</p> }
+                    <div class="btns-ligne">
+                      @if (t.peut_modifier) {
+                        <button class="btn" (click)="confirmerTraduction(f)" [disabled]="traductionEnvoi() || !traductionComplete()">{{ traductionEnvoi() ? 'Enregistrement…' : 'Confirmer la traduction' }}</button>
+                      }
+                      <button class="btn ghost" (click)="apercuPdfEn(f)" [disabled]="!t.prete">Aperçu anglais</button>
+                      <button class="btn ghost" (click)="ouvrirPdfEn(f)" [disabled]="!t.prete">Télécharger</button>
+                      <button class="lien" (click)="traductionId.set(null)">Fermer</button>
+                    </div>
+                  } @else { <p class="aide">Chargement…</p> }
+                  @if (erreur()) { <p class="err">{{ erreur() }}</p> }
+                </td>
+              </tr>
+            }
             @if (paiementsOuvertsId() === f.id) {
               <tr class="edition">
                 <td [attr.colspan]="nbColonnes()">
@@ -703,6 +732,45 @@ export class FacturationComponent implements OnInit {
   readonly editionId = signal<string | null>(null);
   // Historique / suppression des paiements (25/09/2026).
   readonly paiementsOuvertsId = signal<string | null>(null);
+  // Version anglaise (traduction de courtoisie, 23/12/2026)
+  readonly traductionId = signal<string | null>(null);
+  readonly traduction = signal<any | null>(null);
+  readonly saisieTrad = signal<Record<string, string>>({});
+  readonly traductionEnvoi = signal(false);
+  traductionComplete(): boolean {
+    const t = this.traduction();
+    return !!t && t.champs.every((c: any) => (this.saisieTrad()[c.cle] ?? '').trim());
+  }
+  majSaisieTrad(cle: string, valeur: string): void { this.saisieTrad.update((s) => ({ ...s, [cle]: valeur })); }
+  ouvrirTraduction(f: any): void {
+    this.erreur.set('');
+    this.traduction.set(null);
+    this.traductionId.set(f.id);
+    this.api.factureTraductionEn(f.id).subscribe({
+      next: (t) => {
+        const saisie: Record<string, string> = {};
+        for (const c of t.champs) saisie[c.cle] = c.en || '';
+        this.saisieTrad.set(saisie);
+        this.traduction.set(t);
+      },
+      error: (e) => this.erreur.set(e?.error?.error ?? 'Chargement de la traduction impossible.'),
+    });
+  }
+  confirmerTraduction(f: any): void {
+    this.erreur.set('');
+    this.traductionEnvoi.set(true);
+    this.api.confirmerTraductionEn(f.id, this.saisieTrad()).subscribe({
+      next: () => { this.traductionEnvoi.set(false); this.ouvrirTraduction(f); },
+      error: (e) => { this.traductionEnvoi.set(false); this.erreur.set(e?.error?.error ?? 'Enregistrement impossible.'); },
+    });
+  }
+  apercuPdfEn(f: any): void { this.preview.ouvrir(`${f.numero}-EN.pdf`, this.api.telechargerFacturePdf(f.id, 'en')); }
+  ouvrirPdfEn(f: any): void {
+    this.api.telechargerFacturePdf(f.id, 'en').subscribe({
+      next: (blob) => { const url = URL.createObjectURL(blob); window.open(url, '_blank'); setTimeout(() => URL.revokeObjectURL(url), 60000); },
+      error: () => this.erreur.set('Version anglaise indisponible : confirmez d\'abord la traduction.'),
+    });
+  }
   readonly paiements = signal<any[]>([]);
   edit: any = {};
 
@@ -998,6 +1066,7 @@ export class FacturationComponent implements OnInit {
     const items: ActionMenuItem[] = [
       { label: 'Aperçu', action: () => this.apercuPdf(f) },
       { label: 'Télécharger', action: () => this.ouvrirPdf(f) },
+      { label: 'Version anglaise (traduction)…', action: () => this.ouvrirTraduction(f) },
     ];
     if (f.statut !== 'annulee' && (f.statut !== 'emise' || this.auth.peut('factures.paiement.ajouter'))) {
       items.push({ label: f.statut === 'emise' ? 'Encaisser un paiement' : (f.statut === 'partielle' ? `Paiements (reste ${Number(f.reliquat).toLocaleString('fr-FR')})` : 'Historique des paiements'), action: () => this.ouvrirPaiements(f) });

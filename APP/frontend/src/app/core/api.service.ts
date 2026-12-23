@@ -650,8 +650,13 @@ export class ApiService {
   }
   // Support « papier numérique » de la facture (25/08/2026) — généré à la
   // volée, pas stocké en GED (voir facturePdf.js).
-  telechargerFacturePdf(id: string): Observable<Blob> {
-    return this.http.get(`${this.base}/api/factures/${id}/pdf`, { responseType: 'blob' });
+  telechargerFacturePdf(id: string, langue: 'fr' | 'en' = 'fr'): Observable<Blob> {
+    return this.http.get(`${this.base}/api/factures/${id}/pdf${langue === 'en' ? '?langue=en' : ''}`, { responseType: 'blob' });
+  }
+  // Version anglaise (traduction de courtoisie, 23/12/2026) : textes libres à traduire, confirmation par un utilisateur.
+  factureTraductionEn(id: string): Observable<any> { return this.http.get(`${this.base}/api/factures/${id}/traduction-en`); }
+  confirmerTraductionEn(id: string, champs: Record<string, string>): Observable<any> {
+    return this.http.put(`${this.base}/api/factures/${id}/traduction-en`, { champs });
   }
 
   // Échéancier / délais — dossierId (06/09/2026, navigation inter-modules).

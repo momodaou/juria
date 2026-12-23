@@ -33,6 +33,7 @@
 const path = require("path");
 const PDFDocument = require("pdfkit");
 const { montantEnLettres } = require("./nombreEnLettres");
+const { FR, EN, dateLettresEn, montantEnLettresEn } = require("./factureTextes");
 
 const LOGO_PATH = path.join(__dirname, "../assets/logo-jfc.png");
 
@@ -50,37 +51,19 @@ const STYLE = {
   fondTotal: "#eef5fb",
 };
 
-const LABELS_MODE = {
-  forfait: "Forfait",
-  temps_passe: "Temps passé",
-  success_fee: "Success fee",
-  abonnement: "Abonnement",
-  consultation: "Consultation",
-  autre: "Honoraires",
-};
-
-const LABELS_STATUT = {
-  brouillon: "Brouillon",
-  emise: "Émise",
-  partielle: "Partiellement réglée",
-  payee: "Réglée",
-  impayee: "Impayée",
-  annulee: "ANNULÉE",
-};
-
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
   "août", "septembre", "octobre", "novembre", "décembre"];
 
-function fmt(n) {
+function fmt(n, locale = "fr-FR") {
   // toLocaleString("fr-FR") sépare les milliers par une espace insécable
   // (U+00A0) ou fine (U+202F) selon l'ICU du runtime — absente de la police
   // standard Helvetica de pdfkit, elle s'affichait comme un caractère
   // fautif (« / ») plutôt qu'un espace. Toujours normaliser vers une
   // espace ASCII simple.
-  return Math.round(Number(n) || 0).toLocaleString("fr-FR").replace(/\s/g, " ");
+  return Math.round(Number(n) || 0).toLocaleString(locale).replace(/\s/g, " ");
 }
-function fmtDate(d) {
-  return d ? new Date(d).toLocaleDateString("fr-FR") : "—";
+function fmtDate(d, locale = "fr-FR") {
+  return d ? new Date(d).toLocaleDateString(locale) : "—";
 }
 // Date en toutes lettres (pas de dépendance à l'ICU du runtime, écrite à la
 // main pour un document à valeur légale) — ex. « 13 août 2026 ».
@@ -181,7 +164,29 @@ async function chargerDonnees(pool, factureId) {
 // accès base ni réseau : réutilisable telle quelle pour une prévisualisation
 // hors ligne.
 // ---------------------------------------------------------------------
-function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, compte, comptesMobile = [] }) {
+// Textes libres de la facture susceptibles d'être traduits (cle → texte français exactement tel qu'imprimé).
+// Utilisé par le dessin (version anglaise) et par l'écran de traduction (routes/factures.js).
+function champsTraduisibles({ fac, cab, temps, debours }) {
+  const champs = [];
+  const objet = fac.objet || fac.dossier_objet || fac.dossier_intitule;
+  if (objet) champs.push({ cle: "objet", libelle: "Objet", fr: objet });
+  temps.forEach((t, i) => { if (t.description) champs.push({ cle: `temps:${i}`, libelle: `Prestation du ${fmtDate(t.date_saisie)}`, fr: t.description }); });
+  debours.forEach((d, i) => { if (d.libelle) champs.push({ cle: `debours:${i}`, libelle: `Débours du ${fmtDate(d.date_depense)}`, fr: d.libelle }); });
+  if (fac.avec_tva === false && fac.motif_exoneration) champs.push({ cle: "motif", libelle: "Motif de non-application de la TVA", fr: fac.motif_exoneration });
+  if (fac.mention) champs.push({ cle: "mention", libelle: "Mention", fr: fac.mention });
+  if (cab.mentions_legales) champs.push({ cle: "mentions_legales", libelle: "Mentions légales (pied de page)", fr: cab.mentions_legales });
+  return champs;
+}
+
+// Une traduction enregistrée ne vaut que si le texte français n'a pas changé depuis (sinon : « à revoir »).
+function traductionAJour(pair, fr) { return !!(pair && pair.en && String(pair.fr) === String(fr)); }
+
+function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, compte, comptesMobile = [], langue = "fr" }) {
+  const en = langue === "en";
+  const TX = en ? EN : FR;
+  const fm = (n) => fmt(n, TX.fmtLocale);
+  const trad = (fac.traduction_en && fac.traduction_en.champs) || {};
+  const tr = (cle, fr) => (en && traductionAJour(trad[cle], fr) ? trad[cle].en : fr);
   // xMontant à 470 (colonne de 75pt) faisait déborder les gros montants
   // (« 27 397 306 XOF » en gras 12pt) hors du cadre TOTAL TTC — élargi à
   // 400 (colonne de 145pt) pour que le montant tienne sur une seule ligne.
@@ -225,27 +230,31 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   // Date d'émission : à droite, sous le filet et au-dessus du titre (place
   // habituelle de « Lieu, le … » dans un courrier), non plus à la hauteur du logo.
   doc.fontSize(9).font("Helvetica").fillColor(STYLE.gris)
-    .text(`Bamako, le ${fmtDateLettres(fac.date_emission)}`, xLabel, yFilet + 12, { width: largeurPage, align: "right" });
+    .text(TX.lieuLe(en ? dateLettresEn(fac.date_emission) : fmtDateLettres(fac.date_emission)), xLabel, yFilet + 12, { width: largeurPage, align: "right" });
   doc.fillColor(STYLE.texte);
-  doc.y = yFilet + 30;
+  if (en) {
+    doc.fontSize(8).font("Helvetica-Oblique").fillColor(STYLE.rouge).text(TX.courtoisie, xLabel, yFilet + 26, { width: largeurPage, align: "right" });
+    doc.fillColor(STYLE.texte);
+  }
+  doc.y = yFilet + 30 + (en ? 6 : 0);
 
   // --- Titre + référence ---
-  const titre = fac.type_document === "note_de_frais" ? "NOTE DE FRAIS" : fac.type_document === "avoir" ? "AVOIR" : "NOTE D'HONORAIRES";
+  const titre = fac.type_document === "note_de_frais" ? TX.titre.note_de_frais : fac.type_document === "avoir" ? TX.titre.avoir : TX.titre.facture;
   doc.fontSize(18).font("Helvetica-Bold").fillColor(STYLE.bleu).text(titre, xLabel, doc.y, { width: largeurPage, align: "center" });
   doc.fillColor(STYLE.texte);
-  doc.fontSize(11).font("Helvetica-Bold").text(`N° ${fac.numero}`, xLabel, doc.y + 2, { width: largeurPage, align: "center" });
+  doc.fontSize(11).font("Helvetica-Bold").text(TX.numero(fac.numero), xLabel, doc.y + 2, { width: largeurPage, align: "center" });
   if (fac.numero_origine) {
     doc.fontSize(8).font("Helvetica").fillColor(STYLE.gris)
-      .text(`Réf. d'origine : ${fac.numero_origine}`, xLabel, doc.y + 1, { width: largeurPage, align: "center" });
+      .text(TX.refOrigine(fac.numero_origine), xLabel, doc.y + 1, { width: largeurPage, align: "center" });
     doc.fillColor(STYLE.texte);
   }
   doc.fontSize(9).font("Helvetica").fillColor(fac.statut === "annulee" ? STYLE.rouge : STYLE.gris)
-    .text(`Statut : ${LABELS_STATUT[fac.statut] || fac.statut}`, xLabel, doc.y + 2, { width: largeurPage, align: "center" });
+    .text(TX.statut(TX.statuts[fac.statut] || fac.statut), xLabel, doc.y + 2, { width: largeurPage, align: "center" });
   doc.fillColor(STYLE.texte);
   doc.moveDown(1);
 
   // --- Bloc « DOIT » (client) ---
-  doc.fontSize(10).font("Helvetica-Bold").text("DOIT :", xLabel);
+  doc.fontSize(10).font("Helvetica-Bold").text(TX.doit, xLabel);
   doc.font("Helvetica-Bold").fontSize(10).text(fac.client_nom || "—");
   doc.font("Helvetica").fontSize(9);
   const adresseFacturation = fac.adresse_facturation || fac.client_adresse;
@@ -258,16 +267,16 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   // --- Dossier suivi par / Objet ---
   doc.moveDown(0.6);
   if (equipe && equipe.length) {
-    doc.font("Helvetica-Bold").fontSize(9).text("Dossier suivi par : ", xLabel, doc.y, { continued: true });
+    doc.font("Helvetica-Bold").fontSize(9).text(TX.suiviPar, xLabel, doc.y, { continued: true });
     doc.font("Helvetica").text(equipe.map(nomComplet).join(" – "));
   }
   const objet = fac.objet || fac.dossier_objet || fac.dossier_intitule;
   if (objet) {
-    doc.font("Helvetica-Bold").fontSize(9).text("Objet : ", xLabel, doc.y, { continued: true });
-    doc.font("Helvetica-Oblique").text(objet);
+    doc.font("Helvetica-Bold").fontSize(9).text(TX.objet, xLabel, doc.y, { continued: true });
+    doc.font("Helvetica-Oblique").text(tr("objet", objet));
   }
   if (fac.dossier_numero) {
-    doc.font("Helvetica").fontSize(8).fillColor(STYLE.grisClair).text(`Réf. dossier : ${fac.dossier_numero}`, xLabel, doc.y);
+    doc.font("Helvetica").fontSize(8).fillColor(STYLE.grisClair).text(TX.refDossier(fac.dossier_numero), xLabel, doc.y);
     doc.fillColor(STYLE.texte);
   }
 
@@ -276,46 +285,46 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   function ligneTableau(label, montant, opts = {}) {
     doc.font(opts.gras ? "Helvetica-Bold" : "Helvetica").fontSize(opts.petit ? 8 : 9);
     doc.text(label, xLabel, doc.y, { width: xMontant - xLabel - 10 });
-    doc.text(`${fmt(montant)} ${fac.devise}`, xMontant, doc.y - (doc.currentLineHeight()), { width: largeurPage - xMontant + xLabel, align: "right" });
+    doc.text(`${fm(montant)} ${fac.devise}`, xMontant, doc.y - (doc.currentLineHeight()), { width: largeurPage - xMontant + xLabel, align: "right" });
   }
 
-  doc.font("Helvetica-Bold").fontSize(11).fillColor(STYLE.bleu).text("Honoraires", xLabel);
+  doc.font("Helvetica-Bold").fontSize(11).fillColor(STYLE.bleu).text(TX.honoraires, xLabel);
   doc.fillColor(STYLE.texte);
   doc.moveTo(xLabel, doc.y + 2).lineTo(xLabel + largeurPage, doc.y + 2).strokeColor(STYLE.ligne).stroke();
   doc.moveDown(0.4);
 
   if (temps.length) {
-    temps.forEach((t) => {
+    temps.forEach((t, i) => {
       const montant = Math.round((Number(t.duree_minutes) / 60) * Number(t.taux_horaire));
-      const heures = (Number(t.duree_minutes) / 60).toFixed(2).replace(".", ",");
-      const label = `${fmtDate(t.date_saisie)} — ${t.auteur} — ${heures} h${t.description ? " — " + t.description : ""}`;
+      const heures = (Number(t.duree_minutes) / 60).toFixed(2).replace(".", en ? "." : ",");
+      const label = `${fmtDate(t.date_saisie, TX.fmtLocale)} — ${t.auteur} — ${heures} h${t.description ? " — " + tr(`temps:${i}`, t.description) : ""}`;
       ligneTableau(label, montant, { petit: true });
       doc.moveDown(0.15);
     });
   } else {
-    ligneTableau(`${LABELS_MODE[fac.mode] || fac.mode}`, fac.montant_ht);
+    ligneTableau(`${TX.modes[fac.mode] || fac.mode}`, fac.montant_ht);
   }
   doc.moveDown(0.3);
-  ligneTableau("Total honoraires HT", fac.montant_ht, { gras: true });
+  ligneTableau(TX.totalHonoraires, fac.montant_ht, { gras: true });
 
   // --- Frais (montant global, pas de détail nommé dans cette passe) ---
   if (Number(fac.montant_frais) > 0) {
     doc.moveDown(0.6);
-    ligneTableau("Frais", fac.montant_frais, { gras: true });
+    ligneTableau(TX.frais, fac.montant_frais, { gras: true });
   }
 
   // --- Débours (avancés pour le compte du client, hors TVA) ---
   if (debours.length || Number(fac.montant_debours) > 0) {
     doc.moveDown(0.6);
-    doc.font("Helvetica-Bold").fontSize(11).fillColor(STYLE.bleu).text("Débours avancés pour le client (hors TVA)", xLabel);
+    doc.font("Helvetica-Bold").fontSize(11).fillColor(STYLE.bleu).text(TX.debours, xLabel);
     doc.fillColor(STYLE.texte);
     doc.moveDown(0.2);
-    debours.forEach((d) => {
-      ligneTableau(`${fmtDate(d.date_depense)} — ${d.libelle}`, d.montant, { petit: true });
+    debours.forEach((d, i) => {
+      ligneTableau(`${fmtDate(d.date_depense, TX.fmtLocale)} — ${tr(`debours:${i}`, d.libelle)}`, d.montant, { petit: true });
       doc.moveDown(0.15);
     });
     doc.moveDown(0.2);
-    ligneTableau("Total débours", fac.montant_debours, { gras: true });
+    ligneTableau(TX.totalDebours, fac.montant_debours, { gras: true });
   }
 
   // --- Récapitulatif (encadré) --- fond peint AVANT le texte (pdfkit ne
@@ -328,23 +337,23 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   doc.font("Helvetica").fontSize(9);
   // 28/11/2026 — facture non soumise à la TVA : « TVA non applicable » au lieu de « TVA (0 %) ».
   const sansTva = fac.avec_tva === false;
-  doc.text(sansTva ? "TVA non applicable" : `TVA (${Number(fac.taux_tva)} %)`, xLabel, yBox, { width: xMontant - xLabel - 10 });
-  doc.text(sansTva ? "—" : `${fmt(fac.montant_tva)} ${fac.devise}`, xMontant, yBox, { width: largeurPage - xMontant + xLabel, align: "right" });
+  doc.text(sansTva ? TX.tvaNa : TX.tva(Number(fac.taux_tva)), xLabel, yBox, { width: xMontant - xLabel - 10 });
+  doc.text(sansTva ? "—" : `${fm(fac.montant_tva)} ${fac.devise}`, xMontant, yBox, { width: largeurPage - xMontant + xLabel, align: "right" });
   doc.font("Helvetica-Bold").fontSize(12);
-  doc.text("TOTAL TTC", xLabel, yBox + 20, { width: xMontant - xLabel - 10 });
-  doc.text(`${fmt(fac.montant_ttc)} ${fac.devise}`, xMontant, yBox + 20, { width: largeurPage - xMontant + xLabel, align: "right" });
+  doc.text(TX.totalTtc, xLabel, yBox + 20, { width: xMontant - xLabel - 10 });
+  doc.text(`${fm(fac.montant_ttc)} ${fac.devise}`, xMontant, yBox + 20, { width: largeurPage - xMontant + xLabel, align: "right" });
   doc.lineWidth(1);
   doc.rect(xLabel - 6, yBox - 6, largeurPage + 12, hauteurBox).strokeColor(STYLE.bleu).stroke();
   doc.y = yBox + hauteurBox + 6;
   if (sansTva && fac.motif_exoneration) {
     doc.font("Helvetica-Oblique").fontSize(8).fillColor(STYLE.texte);
-    doc.text(`TVA non applicable : ${fac.motif_exoneration}`, xLabel, doc.y, { width: largeurPage });
+    doc.text(TX.tvaNaMotif(tr("motif", fac.motif_exoneration)), xLabel, doc.y, { width: largeurPage });
     doc.moveDown(0.3);
   }
 
   if (fac.devise !== "XOF") {
     doc.font("Helvetica").fontSize(8).fillColor(STYLE.grisClair);
-    doc.text(`Contre-valeur FCFA : ${fmt(fac.montant_ttc_xof)} XOF (taux verrouillé à l'émission : 1 ${fac.devise} = ${Number(fac.taux_applique)} XOF)`, xLabel, doc.y, { width: largeurPage });
+    doc.text(TX.contrevaleur(fm(fac.montant_ttc_xof), fac.devise, Number(fac.taux_applique)), xLabel, doc.y, { width: largeurPage });
     doc.fillColor(STYLE.texte);
   }
 
@@ -354,18 +363,19 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   // énoncé en premier quand la facture est en devise étrangère — champ
   // prévu au schéma depuis le 17/08/2026, jamais lu par aucun code avant
   // ce jour.
+  const enLettres = en ? montantEnLettresEn : montantEnLettres;
   let phrase, parenthese = null;
   if (fac.devise === "XOF") {
-    phrase = montantEnLettres(fac.montant_ttc, "XOF");
+    phrase = enLettres(fac.montant_ttc, "XOF");
   } else if (fac.libelle_principal === "xof") {
-    phrase = montantEnLettres(fac.montant_ttc_xof, "XOF");
-    parenthese = `soit l'équivalent de ${montantEnLettres(fac.montant_ttc, fac.devise)}`;
+    phrase = enLettres(fac.montant_ttc_xof, "XOF");
+    parenthese = TX.soitEquivalent(enLettres(fac.montant_ttc, fac.devise));
   } else {
-    phrase = montantEnLettres(fac.montant_ttc, fac.devise);
-    parenthese = `soit l'équivalent en Francs CFA de ${montantEnLettres(fac.montant_ttc_xof, "XOF")}`;
+    phrase = enLettres(fac.montant_ttc, fac.devise);
+    parenthese = TX.soitEquivalentCfa(enLettres(fac.montant_ttc_xof, "XOF"));
   }
   doc.font("Helvetica-Bold").fontSize(9).text(
-    `Arrêtée la présente ${titre.toLowerCase()} à la somme de ${phrase}` + (parenthese ? "" : ".") ,
+    TX.arretee(titre, phrase, !parenthese),
     xLabel, doc.y, { width: largeurPage }
   );
   if (parenthese) {
@@ -376,11 +386,11 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   // --- Mention libre + formule de politesse ---
   doc.moveDown(0.8);
   if (fac.statut !== "annulee") {
-    doc.font("Helvetica").fontSize(9).text("Pour votre aimable règlement.", xLabel);
+    doc.font("Helvetica").fontSize(9).text(TX.reglement, xLabel);
   }
   if (fac.mention) {
     doc.moveDown(0.3);
-    doc.font("Helvetica-Bold").fontSize(9).text(`Mention : ${fac.mention}`, xLabel, doc.y, { width: largeurPage });
+    doc.font("Helvetica-Bold").fontSize(9).text(TX.mention(tr("mention", fac.mention)), xLabel, doc.y, { width: largeurPage });
   }
 
   // --- Signature ---
@@ -391,16 +401,16 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   const regle = paiements.reduce((s, p) => s + Number(p.montant), 0);
   doc.moveDown(1);
   if (paiements.length) {
-    doc.font("Helvetica-Bold").fontSize(9).text(`Réglé à ce jour : ${fmt(regle)} ${fac.devise}` + (regle < Number(fac.montant_ttc) ? ` — Reste dû : ${fmt(Number(fac.montant_ttc) - regle)} ${fac.devise}` : ""));
+    doc.font("Helvetica-Bold").fontSize(9).text(TX.regle(fm(regle), fac.devise) + (regle < Number(fac.montant_ttc) ? TX.resteDu(fm(Number(fac.montant_ttc) - regle), fac.devise) : ""));
   }
 
   // --- Informations de paiement (NIF + RIB) ---
   if (fac.statut !== "annulee" && (cab.nif || compte || comptesMobile.length)) {
     doc.moveDown(1);
-    doc.font("Helvetica-Bold").fontSize(9).fillColor(STYLE.bleu).text("Informations de paiement", xLabel);
+    doc.font("Helvetica-Bold").fontSize(9).fillColor(STYLE.bleu).text(TX.infosPaiement, xLabel);
     doc.fillColor(STYLE.texte).font("Helvetica").fontSize(8);
-    doc.text("Prière d'indiquer les références de la facture sur l'ordre de virement.");
-    if (cab.nif) doc.text(`NIF ${cab.raison_sociale || "cabinet"} : ${cab.nif}`);
+    doc.text(TX.referencesVirement);
+    if (cab.nif) doc.text(TX.nif(cab.raison_sociale || TX.cabinet, cab.nif));
     const libellesOperateur = { orange_money: "Orange Money", moov_money: "Moov Money", wave: "Wave", sama_money: "Sama Money", autre: "Mobile money" };
     const ecrireCompte = (c) => {
       doc.moveDown(0.3);
@@ -412,18 +422,15 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
       doc.font("Helvetica-Bold").text(`${c.intitule}${c.banque ? " — " + c.banque : ""}`);
       doc.font("Helvetica");
       if (c.code_banque || c.code_guichet || c.numero || c.cle_rib) {
-        doc.text(
-          `Code banque : ${c.code_banque || "—"}    Code guichet : ${c.code_guichet || "—"}    ` +
-          `N° de compte : ${c.numero || "—"}    Clé RIB : ${c.cle_rib || "—"}`
-        );
+        doc.text(TX.codes(c.code_banque || "—", c.code_guichet || "—", c.numero || "—", c.cle_rib || "—"));
       }
-      if (c.iban) doc.text(`IBAN : ${c.iban}`);
-      if (c.bic) doc.text(`BIC (SWIFT) : ${c.bic}`);
+      if (c.iban) doc.text(TX.iban + c.iban);
+      if (c.bic) doc.text(TX.bic + c.bic);
     };
     if (compte) ecrireCompte(compte);
     if (comptesMobile.length) {
       doc.moveDown(0.3);
-      doc.font("Helvetica-Bold").text("Paiement par mobile money :");
+      doc.font("Helvetica-Bold").text(TX.paiementMobile);
       for (const m of comptesMobile) doc.font("Helvetica").text(`${libellesOperateur[m.operateur] || "Mobile money"} : ${m.telephone || ""}`);
     }
   }
@@ -431,19 +438,26 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   // --- Pied de page ---
   if (cab.mentions_legales) {
     doc.moveDown(1.5);
-    doc.font("Helvetica").fontSize(7).fillColor(STYLE.grisClair).text(cab.mentions_legales, xLabel, doc.y, { width: largeurPage });
+    doc.font("Helvetica").fontSize(7).fillColor(STYLE.grisClair).text(tr("mentions_legales", cab.mentions_legales), xLabel, doc.y, { width: largeurPage });
     doc.fillColor(STYLE.texte);
   }
 }
 
 // Renvoie true si la facture existe et a été streamée dans `res`, false si
 // introuvable (laisse l'appelant renvoyer 404 sans avoir touché à `res`).
-async function envoyerFacturePdf(pool, factureId, res) {
+// `langue` = "en" : version anglaise (traduction de courtoisie) ; exige une traduction confirmée et à jour,
+// sinon lève une erreur avec `status` 409 AVANT d'écrire quoi que ce soit dans `res`.
+async function envoyerFacturePdf(pool, factureId, res, langue = "fr") {
   const donnees = await chargerDonnees(pool, factureId);
   if (!donnees) return false;
+  if (langue === "en") {
+    const manque = traductionIncomplete(donnees);
+    if (manque) { const e = new Error(manque); e.status = 409; throw e; }
+    donnees.langue = "en";
+  }
 
   res.setHeader("Content-Type", "application/pdf");
-  res.setHeader("Content-Disposition", `attachment; filename="${donnees.fac.numero}.pdf"`);
+  res.setHeader("Content-Disposition", `attachment; filename="${donnees.fac.numero}${langue === "en" ? "-EN" : ""}.pdf"`);
 
   // compress:false — fichier texte-only d'une page, différence de taille
   // négligeable ; en échange le flux reste lisible tel quel (débogage,
@@ -455,4 +469,12 @@ async function envoyerFacturePdf(pool, factureId, res) {
   return true;
 }
 
-module.exports = { envoyerFacturePdf, chargerDonnees, dessinerFacture, STYLE };
+// null si la traduction est confirmée et à jour, sinon le message à renvoyer à l'utilisateur.
+function traductionIncomplete(donnees) {
+  const t = donnees.fac.traduction_en;
+  if (!t || !donnees.fac.traduction_en_validee_le) return "La traduction anglaise n'a pas été confirmée pour cette facture.";
+  const aRevoir = champsTraduisibles(donnees).filter((c) => !traductionAJour(t.champs && t.champs[c.cle], c.fr));
+  return aRevoir.length ? "La traduction anglaise est à revoir : un texte français a changé depuis la confirmation." : null;
+}
+
+module.exports = { envoyerFacturePdf, chargerDonnees, dessinerFacture, champsTraduisibles, traductionAJour, traductionIncomplete, STYLE };

@@ -3,7 +3,7 @@ const express = require("express");
 const { pool } = require("../db");
 const { requirePermission, requireAnyPermission, estAutorise } = require("../permissions");
 const { voitRestreintes } = require("../honoraires");
-const { envoyerFacturePdf } = require("../facturePdf");
+const { envoyerFacturePdf, chargerDonnees, champsTraduisibles, traductionAJour, traductionIncomplete } = require("../facturePdf");
 const { logAudit, diffChamps } = require("../audit");
 const { declencherSansEchec } = require("../retrocessionsAuto");
 const { procedureDe } = require("../instanceActuelle");
@@ -1066,11 +1066,71 @@ router.delete("/:id/paiements/:paiementId", requirePermission("factures.annuler"
 // les données figées en base (voir facturePdf.js), pas persistée en GED.
 router.get("/:id/pdf", requireAnyPermission(["factures.consulter", "factures.consulter_dossiers"]), accesRestreint, async (req, res) => {
   try {
-    const trouvee = await envoyerFacturePdf(pool, req.params.id, res);
+    // ?langue=en : traduction de courtoisie, seulement si confirmée et à jour (la version française reste la seule valable).
+    const langue = req.query.langue === "en" ? "en" : "fr";
+    const trouvee = await envoyerFacturePdf(pool, req.params.id, res, langue);
     if (!trouvee) res.status(404).json({ error: "Facture introuvable" });
   } catch (e) {
+    if (e.status === 409) return res.status(409).json({ error: e.message });
     console.error(e);
     if (!res.headersSent) res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+// GET /api/factures/:id/traduction-en — textes libres à traduire + traductions enregistrées (à revoir si le français a changé).
+router.get("/:id/traduction-en", requireAnyPermission(["factures.consulter", "factures.consulter_dossiers"]), accesRestreint, async (req, res) => {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(404).json({ error: "Facture introuvable" });
+    const donnees = await chargerDonnees(pool, req.params.id);
+    if (!donnees) return res.status(404).json({ error: "Facture introuvable" });
+    const enreg = (donnees.fac.traduction_en && donnees.fac.traduction_en.champs) || {};
+    const champs = champsTraduisibles(donnees).map((c) => {
+      const p = enreg[c.cle];
+      return { ...c, en: p && p.en ? p.en : "", a_revoir: !!(p && p.en) && !traductionAJour(p, c.fr) };
+    });
+    let validee_par = null;
+    if (donnees.fac.traduction_en_validee_par) {
+      const { rows: [u] } = await pool.query("SELECT prenom, nom FROM utilisateurs WHERE id = $1", [donnees.fac.traduction_en_validee_par]);
+      validee_par = u ? `${u.prenom} ${u.nom}` : null;
+    }
+    res.json({
+      numero: donnees.fac.numero,
+      champs,
+      validee_le: donnees.fac.traduction_en_validee_le,
+      validee_par,
+      prete: !traductionIncomplete(donnees),
+      peut_modifier: await estAutorise(req.user.role, "factures.creer", req.user.sub),
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+// PUT /api/factures/:id/traduction-en { champs: { cle: "texte anglais" } } — confirmation de la traduction par un utilisateur.
+router.put("/:id/traduction-en", requirePermission("factures.creer"), accesRestreint, async (req, res) => {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(404).json({ error: "Facture introuvable" });
+    const donnees = await chargerDonnees(pool, req.params.id);
+    if (!donnees) return res.status(404).json({ error: "Facture introuvable" });
+    const saisi = req.body && typeof req.body.champs === "object" && req.body.champs ? req.body.champs : {};
+    const champs = {};
+    const vides = [];
+    for (const c of champsTraduisibles(donnees)) {
+      const en = String(saisi[c.cle] ?? "").trim().slice(0, 2000);
+      if (!en) { vides.push(c.libelle); continue; }
+      champs[c.cle] = { fr: c.fr, en };
+    }
+    if (vides.length) return res.status(400).json({ error: `Texte anglais manquant : ${vides.join(", ")}.` });
+    await pool.query(
+      `UPDATE factures SET traduction_en = $2::jsonb, traduction_en_validee_le = now(), traduction_en_validee_par = $3::uuid WHERE id = $1::uuid`,
+      [req.params.id, JSON.stringify({ champs }), req.user.sub]);
+    await logAudit({ utilisateurId: req.user.sub, action: "confirmer_traduction_facture", entite: "factures", entiteId: req.params.id,
+      details: { numero: donnees.fac.numero }, ip: req.ip });
+    res.json({ ok: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur" });
   }
 });
 
