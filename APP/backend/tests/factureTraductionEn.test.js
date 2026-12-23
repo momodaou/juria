@@ -64,6 +64,7 @@ async function creerDossier(clientId, overrides = {}) {
 }
 
 
+const traduction = require("../src/traduction");
 const { nombreEnLettresEn, montantEnLettresEn } = require("../src/factureTextes");
 
 test("montant en toutes lettres (anglais)", () => {
@@ -124,4 +125,26 @@ test("version anglaise : refusée tant que non confirmée, puis libellés anglai
   expect(revue.prete).toBe(false);
   expect(revue.champs.find((c) => c.cle === "objet").a_revoir).toBe(true);
   expect((await request(app).get(`/api/factures/${id}/pdf?langue=en`).set("Authorization", `Bearer ${token}`)).status).toBe(409);
+});
+
+test("brouillon de traduction : proposé sans rien enregistrer, plafond de caractères, erreur claire si le service manque", async () => {
+  const clientId = await creerClient();
+  const dossierId = await creerDossier(clientId);
+  const f = await request(app).post("/api/factures").set("Authorization", `Bearer ${token}`)
+    .send({ dossier_id: dossierId, client_id: clientId, montant_ht: 500000, avec_tva: true, devise: "XOF", mode: "forfait", objet: "Rédaction d'un contrat" });
+  const id = f.body.id;
+  const spy = jest.spyOn(traduction, "traduire").mockResolvedValue({ objet: "Drafting of a contract" });
+  const r = await request(app).post(`/api/factures/${id}/traduction-en/brouillon`).set("Authorization", `Bearer ${token}`);
+  expect(r.status).toBe(200);
+  expect(r.body.champs.objet).toBe("Drafting of a contract");
+  expect(spy).toHaveBeenCalledWith(expect.objectContaining({ objet: "Rédaction d'un contrat" }));
+  // rien n'est enregistré, rien n'est confirmé
+  const t = (await request(app).get(`/api/factures/${id}/traduction-en`).set("Authorization", `Bearer ${token}`)).body;
+  expect([t.prete, t.validee_le, t.champs.find((c) => c.cle === "objet").en]).toEqual([false, null, ""]);
+  spy.mockRestore();
+  // sans serveur de métadonnées (hors Cloud Run) : 503 explicite
+  const hors = await request(app).post(`/api/factures/${id}/traduction-en/brouillon`).set("Authorization", `Bearer ${token}`);
+  expect(hors.status).toBe(503);
+  // plafond
+  await expect(traduction.traduire({ a: "x".repeat(traduction.PLAFOND_CARACTERES + 1) })).rejects.toMatchObject({ status: 413 });
 });

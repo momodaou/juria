@@ -655,6 +655,7 @@ export class ApiService {
   }
   // Version anglaise (traduction de courtoisie, 23/12/2026) : textes libres à traduire, confirmation par un utilisateur.
   factureTraductionEn(id: string): Observable<any> { return this.http.get(`${this.base}/api/factures/${id}/traduction-en`); }
+  brouillonTraductionEn(id: string): Observable<any> { return this.http.post(`${this.base}/api/factures/${id}/traduction-en/brouillon`, {}); }
   confirmerTraductionEn(id: string, champs: Record<string, string>): Observable<any> {
     return this.http.put(`${this.base}/api/factures/${id}/traduction-en`, { champs });
   }

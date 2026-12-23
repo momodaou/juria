@@ -494,8 +494,12 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                                   (input)="majSaisieTrad(c.cle, $any($event.target).value)"></textarea>
                       </div>
                     }
+                    @if (t.peut_modifier && t.champs.length) { <p class="aide">« Proposer une traduction » envoie les textes français ci-dessus à Google Cloud Translation (service du cabinet) et remplit les champs encore vides. C'est un brouillon : relisez avant de confirmer.</p> }
                     @if (t.validee_le) { <p class="aide">Confirmée le {{ t.validee_le | date:'dd/MM/yyyy HH:mm' }}@if (t.validee_par) { par {{ t.validee_par }} }.</p> }
                     <div class="btns-ligne">
+                      @if (t.peut_modifier && t.champs.length) {
+                        <button class="btn ghost" (click)="proposerTraduction(f)" [disabled]="traductionBrouillon()" title="Envoie les textes français à Google Cloud Translation ; le résultat n'est qu'un brouillon.">{{ traductionBrouillon() ? 'Traduction en cours…' : 'Proposer une traduction' }}</button>
+                      }
                       @if (t.peut_modifier) {
                         <button class="btn" (click)="confirmerTraduction(f)" [disabled]="traductionEnvoi() || !traductionComplete()">{{ traductionEnvoi() ? 'Enregistrement…' : 'Confirmer la traduction' }}</button>
                       }
@@ -737,6 +741,22 @@ export class FacturationComponent implements OnInit {
   readonly traduction = signal<any | null>(null);
   readonly saisieTrad = signal<Record<string, string>>({});
   readonly traductionEnvoi = signal(false);
+  readonly traductionBrouillon = signal(false);
+  proposerTraduction(f: any): void {
+    this.erreur.set('');
+    this.traductionBrouillon.set(true);
+    this.api.brouillonTraductionEn(f.id).subscribe({
+      next: (r) => {
+        // Ne remplace jamais ce que l'utilisateur a déjà saisi : seulement les champs encore vides.
+        const actuel = this.saisieTrad();
+        const suite: Record<string, string> = { ...actuel };
+        for (const [cle, en] of Object.entries<string>(r.champs ?? {})) if (!(actuel[cle] ?? '').trim()) suite[cle] = en;
+        this.saisieTrad.set(suite);
+        this.traductionBrouillon.set(false);
+      },
+      error: (e) => { this.traductionBrouillon.set(false); this.erreur.set(e?.error?.error ?? 'Traduction automatique impossible.'); },
+    });
+  }
   traductionComplete(): boolean {
     const t = this.traduction();
     return !!t && t.champs.every((c: any) => (this.saisieTrad()[c.cle] ?? '').trim());

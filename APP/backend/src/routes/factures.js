@@ -3,6 +3,7 @@ const express = require("express");
 const { pool } = require("../db");
 const { requirePermission, requireAnyPermission, estAutorise } = require("../permissions");
 const { voitRestreintes } = require("../honoraires");
+const traduction = require("../traduction");
 const { envoyerFacturePdf, chargerDonnees, champsTraduisibles, traductionAJour, traductionIncomplete } = require("../facturePdf");
 const { logAudit, diffChamps } = require("../audit");
 const { declencherSansEchec } = require("../retrocessionsAuto");
@@ -1102,6 +1103,26 @@ router.get("/:id/traduction-en", requireAnyPermission(["factures.consulter", "fa
       peut_modifier: await estAutorise(req.user.role, "factures.creer", req.user.sub),
     });
   } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+// POST /api/factures/:id/traduction-en/brouillon — propose un BROUILLON (rien n'est enregistré) pour les textes sans traduction à jour.
+router.post("/:id/traduction-en/brouillon", requirePermission("factures.creer"), accesRestreint, async (req, res) => {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(404).json({ error: "Facture introuvable" });
+    const donnees = await chargerDonnees(pool, req.params.id);
+    if (!donnees) return res.status(404).json({ error: "Facture introuvable" });
+    const enreg = (donnees.fac.traduction_en && donnees.fac.traduction_en.champs) || {};
+    const aTraduire = {};
+    for (const c of champsTraduisibles(donnees)) if (!traductionAJour(enreg[c.cle], c.fr)) aTraduire[c.cle] = c.fr;
+    const brouillon = await traduction.traduire(aTraduire);
+    await logAudit({ utilisateurId: req.user.sub, action: "brouillon_traduction_facture", entite: "factures", entiteId: req.params.id,
+      details: { numero: donnees.fac.numero, caracteres: Object.values(aTraduire).reduce((n, t) => n + String(t).length, 0) }, ip: req.ip });
+    res.json({ champs: brouillon });
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
     console.error(e);
     res.status(500).json({ error: "Erreur serveur" });
   }
