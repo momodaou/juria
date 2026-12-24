@@ -5289,9 +5289,10 @@ Question de l'utilisateur : « y a-t-il un moyen pour qu'on atterrisse exactemen
 - Tests : `factureTraductionEn.test.js` + factures 46/46.
 - **Déployé le 23/12/2026** : migration appliquée (import sans erreur), API `juria-00267-tm7`, web `juria-web-00363-hvf`. Vérifs : `/health` 200, `/` 200. (Deux premières tentatives de `deploy.sh both` échouées pour coupure réseau — résolution DNS puis envoi vers Storage — avant toute construction ; rien déployé ; la 3e a réussi.)
 
-## 23/12/2026 — Facture anglaise, temps 2 : brouillon automatique par Cloud Translation (codé, NON déployé)
+## 23/12/2026 — Facture anglaise, temps 2 : brouillon automatique par Cloud Translation (déployé le 24/12/2026)
 - Activation faite par l'utilisateur le 23/12/2026 : `translate.googleapis.com` activé dans `jfc-juria` ; rôle `roles/cloudtranslate.user` accordé à `juria-api-sa` (aucun autre accès).
 - `backend/src/traduction.js` : API v3 `translateText` fr → en, authentification par le serveur de métadonnées de Cloud Run (aucune clé), plafond **5 000 caractères par demande** (413 au-delà), 503 explicite si le service est absent (hors Cloud Run) ou en échec.
 - `POST /api/factures/:id/traduction-en/brouillon` (`factures.creer`) : propose un brouillon pour les textes sans traduction à jour, **n'enregistre rien**, journal d'audit « brouillon_traduction_facture » (nombre de caractères). Écran : bouton « Proposer une traduction » (remplit seulement les champs encore vides, ne remplace jamais une saisie), avec mention que les textes partent vers Google Cloud Translation ; la confirmation reste obligatoire.
 - Coût : 500 000 caractères/mois gratuits, puis 20 $ le million (page tarifaire Google, 23/12/2026). Alerte de budget Google Cloud : proposée à l'utilisateur, non posée.
 - Tests : factures 47/47 (appel Google simulé). **L'appel réel à Google n'a pas pu être essayé en local** : premier essai réel après déploiement.
+- **Déployé le 24/12/2026** : API `juria-00268-lzh`, web `juria-web-00364-mxj`, aucune migration. Vérifs : `/health` 200, `/` 200. (Tentatives du 23/12 échouées ou figées à l'envoi du code — réseau — rien déployé ; réussi le 24/12 après redémarrage de Docker.) **Premier essai réel du bouton auprès de Google : à faire par l'utilisateur.**
