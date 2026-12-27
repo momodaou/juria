@@ -28,6 +28,8 @@ const FR = {
   totalTtc: "TOTAL TTC",
   tvaNaMotif: (m) => `TVA non applicable : ${m}`,
   contrevaleur: (montant, devise, taux) => `Contre-valeur FCFA : ${montant} XOF (taux verrouillé à l'émission : 1 ${devise} = ${taux} XOF)`,
+  equivalentLibelle: "Équivalent en FCFA",
+  tauxApplique: (devise, taux) => `Taux appliqué, verrouillé à l'émission : 1 ${devise} = ${taux} XOF`,
   arretee: (titre, phrase, point) => `Arrêtée la présente ${titre.toLowerCase()} à la somme de ${phrase}${point ? "." : ""}`,
   soitEquivalent: (phrase) => `soit l'équivalent de ${phrase}`,
   soitEquivalentCfa: (phrase) => `soit l'équivalent en Francs CFA de ${phrase}`,
@@ -49,7 +51,7 @@ const FR = {
 
 const EN = {
   titre: { facture: "FEE NOTE", note_de_frais: "EXPENSE NOTE", avoir: "CREDIT NOTE" },
-  courtoisie: "Courtesy translation – the French original prevails.",
+  courtoisie: "This is a courtesy translation. The French original prevails.",
   numero: (n) => `No. ${n}`,
   lieuLe: (d) => `Bamako, ${d}`,
   refOrigine: (n) => `Original ref.: ${n}`,
@@ -70,6 +72,8 @@ const EN = {
   totalTtc: "TOTAL (incl. VAT)",
   tvaNaMotif: (m) => `VAT not applicable: ${m}`,
   contrevaleur: (montant, devise, taux) => `FCFA equivalent: ${montant} XOF (rate locked at issue: 1 ${devise} = ${taux} XOF)`,
+  equivalentLibelle: "Equivalent in CFA francs",
+  tauxApplique: (devise, taux) => `Rate applied, locked at issue: 1 ${devise} = ${taux} XOF`,
   arretee: (titre, phrase, point) => `This ${titre.toLowerCase()} is closed at the sum of ${phrase}${point ? "." : ""}`,
   soitEquivalent: (phrase) => `i.e. the equivalent of ${phrase}`,
   soitEquivalentCfa: (phrase) => `i.e. the equivalent in CFA francs of ${phrase}`,

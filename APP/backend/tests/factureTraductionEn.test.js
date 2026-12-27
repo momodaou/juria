@@ -109,7 +109,7 @@ test("version anglaise : refusée tant que non confirmée, puis libellés anglai
   expect(en.status).toBe(200);
   const texte = extraireTexteVisible(en.body);
   expect(texte).toContain("FEE NOTE");
-  expect(texte).toContain("Courtesy translation");
+  expect(texte).toContain("courtesy translation");
   expect(texte).toContain("Assistance with the incorporation of a company");
   expect(texte).toContain("Payment within 30 days");
   expect(texte).toContain("TOTAL (incl. VAT)");

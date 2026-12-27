@@ -184,6 +184,7 @@ function traductionAJour(pair, fr) { return !!(pair && pair.en && String(pair.fr
 function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, compte, comptesMobile = [], langue = "fr" }) {
   const en = langue === "en";
   const TX = en ? EN : FR;
+  doc.lineGap(2.5); // interligne aéré (23-27/12/2026)
   const fm = (n) => fmt(n, TX.fmtLocale);
   const trad = (fac.traduction_en && fac.traduction_en.champs) || {};
   const tr = (cle, fr) => (en && traductionAJour(trad[cle], fr) ? trad[cle].en : fr);
@@ -232,11 +233,7 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   doc.fontSize(9).font("Helvetica").fillColor(STYLE.gris)
     .text(TX.lieuLe(en ? dateLettresEn(fac.date_emission) : fmtDateLettres(fac.date_emission)), xLabel, yFilet + 12, { width: largeurPage, align: "right" });
   doc.fillColor(STYLE.texte);
-  if (en) {
-    doc.fontSize(8).font("Helvetica-Oblique").fillColor(STYLE.rouge).text(TX.courtoisie, xLabel, yFilet + 26, { width: largeurPage, align: "right" });
-    doc.fillColor(STYLE.texte);
-  }
-  doc.y = yFilet + 30 + (en ? 6 : 0);
+  doc.y = yFilet + 34;
 
   // --- Titre + référence ---
   const titre = fac.type_document === "note_de_frais" ? TX.titre.note_de_frais : fac.type_document === "avoir" ? TX.titre.avoir : TX.titre.facture;
@@ -248,15 +245,23 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
       .text(TX.refOrigine(fac.numero_origine), xLabel, doc.y + 1, { width: largeurPage, align: "center" });
     doc.fillColor(STYLE.texte);
   }
-  doc.fontSize(9).font("Helvetica").fillColor(fac.statut === "annulee" ? STYLE.rouge : STYLE.gris)
-    .text(TX.statut(TX.statuts[fac.statut] || fac.statut), xLabel, doc.y + 2, { width: largeurPage, align: "center" });
-  doc.fillColor(STYLE.texte);
-  doc.moveDown(1);
+  // Le statut n'est imprimé que s'il apporte une information au client (annulée ou réglée).
+  if (fac.statut === "annulee" || fac.statut === "payee") {
+    doc.fontSize(9).font("Helvetica").fillColor(fac.statut === "annulee" ? STYLE.rouge : STYLE.gris)
+      .text(TX.statut(TX.statuts[fac.statut] || fac.statut), xLabel, doc.y + 4, { width: largeurPage, align: "center" });
+    doc.fillColor(STYLE.texte);
+  }
+  if (en) {
+    doc.fontSize(8).font("Helvetica-Oblique").fillColor(STYLE.grisClair)
+      .text(TX.courtoisie, xLabel, doc.y + 4, { width: largeurPage, align: "center" });
+    doc.fillColor(STYLE.texte);
+  }
+  doc.moveDown(1.1);
 
   // --- Bloc « DOIT » (client) ---
-  doc.fontSize(10).font("Helvetica-Bold").text(TX.doit, xLabel);
-  doc.font("Helvetica-Bold").fontSize(10).text(fac.client_nom || "—");
-  doc.font("Helvetica").fontSize(9);
+  doc.fontSize(9).font("Helvetica-Bold").fillColor(STYLE.bleu).text(TX.doit, xLabel);
+  doc.fillColor(STYLE.texte).font("Helvetica-Bold").fontSize(11).text(fac.client_nom || "—");
+  doc.font("Helvetica").fontSize(10);
   const adresseFacturation = fac.adresse_facturation || fac.client_adresse;
   if (adresseFacturation) doc.text(adresseFacturation);
   const villePays = [fac.client_ville, fac.client_pays].filter(Boolean).join(", ");
@@ -265,33 +270,41 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   if (idClient) doc.text(idClient);
 
   // --- Dossier suivi par / Objet ---
-  doc.moveDown(0.6);
+  doc.moveDown(0.9);
   if (equipe && equipe.length) {
-    doc.font("Helvetica-Bold").fontSize(9).text(TX.suiviPar, xLabel, doc.y, { continued: true });
+    doc.font("Helvetica-Bold").fontSize(10).text(TX.suiviPar, xLabel, doc.y, { continued: true });
     doc.font("Helvetica").text(equipe.map(nomComplet).join(" – "));
   }
   const objet = fac.objet || fac.dossier_objet || fac.dossier_intitule;
   if (objet) {
-    doc.font("Helvetica-Bold").fontSize(9).text(TX.objet, xLabel, doc.y, { continued: true });
+    doc.moveDown(0.3);
+    doc.font("Helvetica-Bold").fontSize(10).text(TX.objet, xLabel, doc.y, { continued: true });
     doc.font("Helvetica-Oblique").text(tr("objet", objet));
   }
   if (fac.dossier_numero) {
-    doc.font("Helvetica").fontSize(8).fillColor(STYLE.grisClair).text(TX.refDossier(fac.dossier_numero), xLabel, doc.y);
+    doc.moveDown(0.3);
+    doc.font("Helvetica").fontSize(8.5).fillColor(STYLE.grisClair).text(TX.refDossier(fac.dossier_numero), xLabel, doc.y);
     doc.fillColor(STYLE.texte);
   }
 
   // --- Détail honoraires ---
-  doc.moveDown(1);
+  doc.moveDown(1.2);
+  // Une ligne de tableau : libellé à gauche, montant à droite, filet gris léger dessous.
   function ligneTableau(label, montant, opts = {}) {
-    doc.font(opts.gras ? "Helvetica-Bold" : "Helvetica").fontSize(opts.petit ? 8 : 9);
-    doc.text(label, xLabel, doc.y, { width: xMontant - xLabel - 10 });
-    doc.text(`${fm(montant)} ${fac.devise}`, xMontant, doc.y - (doc.currentLineHeight()), { width: largeurPage - xMontant + xLabel, align: "right" });
+    const y = doc.y;
+    doc.font(opts.gras ? "Helvetica-Bold" : "Helvetica").fontSize(opts.petit ? 9 : 10).fillColor(STYLE.texte);
+    doc.text(label, xLabel, y, { width: xMontant - xLabel - 10 });
+    const yFin = doc.y;
+    doc.text(`${fm(montant)} ${fac.devise}`, xMontant, y, { width: largeurPage - xMontant + xLabel, align: "right" });
+    const yLigne = Math.max(yFin, doc.y) + 3;
+    doc.lineWidth(0.4).moveTo(xLabel, yLigne).lineTo(xLabel + largeurPage, yLigne).strokeColor(STYLE.ligne).stroke();
+    doc.y = yLigne + 6;
   }
 
   doc.font("Helvetica-Bold").fontSize(11).fillColor(STYLE.bleu).text(TX.honoraires, xLabel);
   doc.fillColor(STYLE.texte);
-  doc.moveTo(xLabel, doc.y + 2).lineTo(xLabel + largeurPage, doc.y + 2).strokeColor(STYLE.ligne).stroke();
-  doc.moveDown(0.4);
+  doc.lineWidth(0.8).moveTo(xLabel, doc.y + 3).lineTo(xLabel + largeurPage, doc.y + 3).strokeColor(STYLE.bleu).stroke();
+  doc.y += 10;
 
   if (temps.length) {
     temps.forEach((t, i) => {
@@ -299,62 +312,64 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
       const heures = (Number(t.duree_minutes) / 60).toFixed(2).replace(".", en ? "." : ",");
       const label = `${fmtDate(t.date_saisie, TX.fmtLocale)} — ${t.auteur} — ${heures} h${t.description ? " — " + tr(`temps:${i}`, t.description) : ""}`;
       ligneTableau(label, montant, { petit: true });
-      doc.moveDown(0.15);
     });
   } else {
     ligneTableau(`${TX.modes[fac.mode] || fac.mode}`, fac.montant_ht);
   }
-  doc.moveDown(0.3);
+  doc.moveDown(0.2);
   ligneTableau(TX.totalHonoraires, fac.montant_ht, { gras: true });
 
   // --- Frais (montant global, pas de détail nommé dans cette passe) ---
   if (Number(fac.montant_frais) > 0) {
-    doc.moveDown(0.6);
+    doc.moveDown(0.8);
     ligneTableau(TX.frais, fac.montant_frais, { gras: true });
   }
 
   // --- Débours (avancés pour le compte du client, hors TVA) ---
   if (debours.length || Number(fac.montant_debours) > 0) {
-    doc.moveDown(0.6);
+    doc.moveDown(0.9);
     doc.font("Helvetica-Bold").fontSize(11).fillColor(STYLE.bleu).text(TX.debours, xLabel);
     doc.fillColor(STYLE.texte);
-    doc.moveDown(0.2);
+    doc.lineWidth(0.8).moveTo(xLabel, doc.y + 3).lineTo(xLabel + largeurPage, doc.y + 3).strokeColor(STYLE.bleu).stroke();
+    doc.y += 10;
     debours.forEach((d, i) => {
       ligneTableau(`${fmtDate(d.date_depense, TX.fmtLocale)} — ${tr(`debours:${i}`, d.libelle)}`, d.montant, { petit: true });
-      doc.moveDown(0.15);
     });
-    doc.moveDown(0.2);
     ligneTableau(TX.totalDebours, fac.montant_debours, { gras: true });
   }
 
   // --- Récapitulatif (encadré) --- fond peint AVANT le texte (pdfkit ne
   // supporte pas de rect semi-transparent sous du texte déjà écrit).
-  doc.moveDown(0.8);
+  // 27/12/2026 : plus aéré ; en devise étrangère, l'équivalent en FCFA est donné EN CHIFFRES dans
+  // l'encadré (comme sur les anciennes notes du cabinet), avec le taux appliqué.
+  doc.moveDown(1);
   const yBox = doc.y;
-  const hauteurBox = 42;
-  doc.rect(xLabel - 6, yBox - 6, largeurPage + 12, hauteurBox).fill(STYLE.fondTotal);
+  const enDevise = fac.devise !== "XOF";
+  const hauteurBox = enDevise ? 90 : 62;
+  doc.rect(xLabel - 8, yBox - 8, largeurPage + 16, hauteurBox).fill(STYLE.fondTotal);
   doc.fillColor(STYLE.texte);
-  doc.font("Helvetica").fontSize(9);
+  doc.font("Helvetica").fontSize(10);
   // 28/11/2026 — facture non soumise à la TVA : « TVA non applicable » au lieu de « TVA (0 %) ».
   const sansTva = fac.avec_tva === false;
   doc.text(sansTva ? TX.tvaNa : TX.tva(Number(fac.taux_tva)), xLabel, yBox, { width: xMontant - xLabel - 10 });
   doc.text(sansTva ? "—" : `${fm(fac.montant_tva)} ${fac.devise}`, xMontant, yBox, { width: largeurPage - xMontant + xLabel, align: "right" });
-  doc.font("Helvetica-Bold").fontSize(12);
-  doc.text(TX.totalTtc, xLabel, yBox + 20, { width: xMontant - xLabel - 10 });
-  doc.text(`${fm(fac.montant_ttc)} ${fac.devise}`, xMontant, yBox + 20, { width: largeurPage - xMontant + xLabel, align: "right" });
+  doc.font("Helvetica-Bold").fontSize(13);
+  doc.text(TX.totalTtc, xLabel, yBox + 26, { width: xMontant - xLabel - 10 });
+  doc.text(`${fm(fac.montant_ttc)} ${fac.devise}`, xMontant, yBox + 26, { width: largeurPage - xMontant + xLabel, align: "right" });
+  if (enDevise) {
+    doc.font("Helvetica").fontSize(10).fillColor(STYLE.texte);
+    doc.text(TX.equivalentLibelle, xLabel, yBox + 52, { width: xMontant - xLabel - 10 });
+    doc.font("Helvetica-Bold").text(`${fm(fac.montant_ttc_xof)} XOF`, xMontant, yBox + 52, { width: largeurPage - xMontant + xLabel, align: "right" });
+    doc.font("Helvetica").fontSize(8.5).fillColor(STYLE.gris);
+    doc.text(TX.tauxApplique(fac.devise, Number(fac.taux_applique)), xLabel, yBox + 67, { width: largeurPage });
+    doc.fillColor(STYLE.texte);
+  }
   doc.lineWidth(1);
-  doc.rect(xLabel - 6, yBox - 6, largeurPage + 12, hauteurBox).strokeColor(STYLE.bleu).stroke();
+  doc.rect(xLabel - 8, yBox - 8, largeurPage + 16, hauteurBox).strokeColor(STYLE.bleu).stroke();
   doc.y = yBox + hauteurBox + 6;
   if (sansTva && fac.motif_exoneration) {
-    doc.font("Helvetica-Oblique").fontSize(8).fillColor(STYLE.texte);
+    doc.font("Helvetica-Oblique").fontSize(9).fillColor(STYLE.texte);
     doc.text(TX.tvaNaMotif(tr("motif", fac.motif_exoneration)), xLabel, doc.y, { width: largeurPage });
-    doc.moveDown(0.3);
-  }
-
-  if (fac.devise !== "XOF") {
-    doc.font("Helvetica").fontSize(8).fillColor(STYLE.grisClair);
-    doc.text(TX.contrevaleur(fm(fac.montant_ttc_xof), fac.devise, Number(fac.taux_applique)), xLabel, doc.y, { width: largeurPage });
-    doc.fillColor(STYLE.texte);
   }
 
   // --- Montant en toutes lettres ---

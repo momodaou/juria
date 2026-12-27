@@ -5296,3 +5296,10 @@ Question de l'utilisateur : « y a-t-il un moyen pour qu'on atterrisse exactemen
 - Coût : 500 000 caractères/mois gratuits, puis 20 $ le million (page tarifaire Google, 23/12/2026). Alerte de budget Google Cloud : proposée à l'utilisateur, non posée.
 - Tests : factures 47/47 (appel Google simulé). **L'appel réel à Google n'a pas pu être essayé en local** : premier essai réel après déploiement.
 - **Déployé le 24/12/2026** : API `juria-00268-lzh`, web `juria-web-00364-mxj`, aucune migration. Vérifs : `/health` 200, `/` 200. (Tentatives du 23/12 échouées ou figées à l'envoi du code — réseau — rien déployé ; réussi le 24/12 après redémarrage de Docker.) **Premier essai réel du bouton auprès de Google : à faire par l'utilisateur.**
+
+## 27/12/2026 — Facture : présentation plus aérée, mention de traduction en gris, équivalent FCFA en chiffres (codé, NON déployé)
+- Remarque de l'utilisateur : écritures trop serrées ; mention rouge de la version anglaise jugée visible par le client ; demande d'indiquer en chiffres (et non seulement en lettres) l'équivalent en devise/FCFA, comme sur les anciennes notes du cabinet (modèles hors Git dans `DOC/`).
+- `facturePdf.js` : interligne (`doc.lineGap`), textes courants 10 pt, lignes de tableau avec filet gris léger et marges, sections espacées, encadré du total plus grand ; en devise étrangère, l'encadré affiche **« Équivalent en FCFA : X XOF »** et le taux verrouillé à l'émission (remplace la petite ligne grise) ; ligne « Statut » imprimée seulement pour annulée/réglée.
+- Version anglaise : la mention devient « This is a courtesy translation. The French original prevails. » en **gris, sous le numéro** (plus de rouge à droite). Vocabulaire à valider avec une note anglaise du cabinet.
+- Non fait : facture libellée en FCFA avec l'équivalent en devise en chiffres (pratique des anciennes notes) — les montants du tableau restent dans la devise de la facture.
+- Maquettes comparatives (hors Git) : `DOC/Claude outputs/`, fichiers « Maquette facture - nouvelle presentation ». Tests : factures + finance 102/102.
