@@ -181,7 +181,8 @@ function champsTraduisibles({ fac, cab, temps, debours }) {
 // Une traduction enregistrée ne vaut que si le texte français n'a pas changé depuis (sinon : « à revoir »).
 function traductionAJour(pair, fr) { return !!(pair && pair.en && String(pair.fr) === String(fr)); }
 
-function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, compte, comptesMobile = [], langue = "fr" }) {
+function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, compte, comptesMobile = [], langue = "fr", densite = 1 }) {
+  const k = densite; // 1 = présentation aérée ; < 1 : espaces resserrés pour tenir sur une page
   const en = langue === "en";
   const TX = en ? EN : FR;
   doc.lineGap(2.5); // interligne aéré (23-27/12/2026)
@@ -210,21 +211,22 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   // 11 pt — écritures entremêlées signalées). La raison sociale n'est PAS
   // répétée en texte : le logo porte déjà « jfc AVOCATS » (un « JFC AVOCATS
   // MALI » en gras dessous faisait doublon, retiré le jour même).
-  const largeurDetails = 340;
+  const largeurDetails = 260;
   const detailsCabinet = [cab.forme, cab.adresse, [cab.telephone, cab.email].filter(Boolean).join(" — ")]
     .filter(Boolean).map((texte) => ({ texte }));
-  let yDetail = yHeader + 58;
+  // 27/12/2026 : coordonnées à DROITE du logo (et non dessous) pour gagner de la hauteur.
+  let yDetail = yHeader + 10;
   for (const { texte, gras } of detailsCabinet) {
     if (gras) doc.fontSize(9).font("Helvetica-Bold").fillColor(STYLE.texte);
-    else doc.fontSize(8).font("Helvetica").fillColor(STYLE.grisClair);
-    doc.text(texte, xLabel, yDetail, { width: largeurDetails });
+    else doc.fontSize(8.5).font("Helvetica").fillColor(STYLE.grisClair);
+    doc.text(texte, xLabel + largeurPage - largeurDetails, yDetail, { width: largeurDetails, align: "right" });
     yDetail += doc.heightOfString(texte, { width: largeurDetails }) + 2;
   }
   doc.fillColor(STYLE.texte);
 
   // Filet d'accent bicolore (clin d'œil aux deux anneaux du logo), sous le
   // plus bas des deux blocs (logo / détails cabinet).
-  const yFilet = Math.max(yHeader + 58, yDetail) + 6;
+  const yFilet = Math.max(yHeader + 62, yDetail) + 6;
   doc.rect(xLabel, yFilet, largeurPage * 0.62, 2.5).fill(STYLE.bleu);
   doc.rect(xLabel + largeurPage * 0.62, yFilet, largeurPage * 0.38, 2.5).fill(STYLE.orange);
   doc.fillColor(STYLE.texte);
@@ -256,7 +258,7 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
       .text(TX.courtoisie, xLabel, doc.y + 4, { width: largeurPage, align: "center" });
     doc.fillColor(STYLE.texte);
   }
-  doc.moveDown(1.1);
+  doc.moveDown(k * 1.1);
 
   // --- Bloc « DOIT » (client) ---
   doc.fontSize(9).font("Helvetica-Bold").fillColor(STYLE.bleu).text(TX.doit, xLabel);
@@ -270,25 +272,25 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   if (idClient) doc.text(idClient);
 
   // --- Dossier suivi par / Objet ---
-  doc.moveDown(0.9);
+  doc.moveDown(k * 0.9);
   if (equipe && equipe.length) {
     doc.font("Helvetica-Bold").fontSize(10).text(TX.suiviPar, xLabel, doc.y, { continued: true });
     doc.font("Helvetica").text(equipe.map(nomComplet).join(" – "));
   }
   const objet = fac.objet || fac.dossier_objet || fac.dossier_intitule;
   if (objet) {
-    doc.moveDown(0.3);
+    doc.moveDown(k * 0.3);
     doc.font("Helvetica-Bold").fontSize(10).text(TX.objet, xLabel, doc.y, { continued: true });
     doc.font("Helvetica-Oblique").text(tr("objet", objet));
   }
   if (fac.dossier_numero) {
-    doc.moveDown(0.3);
+    doc.moveDown(k * 0.3);
     doc.font("Helvetica").fontSize(8.5).fillColor(STYLE.grisClair).text(TX.refDossier(fac.dossier_numero), xLabel, doc.y);
     doc.fillColor(STYLE.texte);
   }
 
   // --- Détail honoraires ---
-  doc.moveDown(1.2);
+  doc.moveDown(k * 1.2);
   // Une ligne de tableau : libellé à gauche, montant à droite, filet gris léger dessous.
   function ligneTableau(label, montant, opts = {}) {
     const y = doc.y;
@@ -296,9 +298,9 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
     doc.text(label, xLabel, y, { width: xMontant - xLabel - 10 });
     const yFin = doc.y;
     doc.text(`${fm(montant)} ${fac.devise}`, xMontant, y, { width: largeurPage - xMontant + xLabel, align: "right" });
-    const yLigne = Math.max(yFin, doc.y) + 3;
+    const yLigne = Math.max(yFin, doc.y) + 3 * k;
     doc.lineWidth(0.4).moveTo(xLabel, yLigne).lineTo(xLabel + largeurPage, yLigne).strokeColor(STYLE.ligne).stroke();
-    doc.y = yLigne + 6;
+    doc.y = yLigne + 6 * k;
   }
 
   doc.font("Helvetica-Bold").fontSize(11).fillColor(STYLE.bleu).text(TX.honoraires, xLabel);
@@ -316,18 +318,18 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   } else {
     ligneTableau(`${TX.modes[fac.mode] || fac.mode}`, fac.montant_ht);
   }
-  doc.moveDown(0.2);
+  doc.moveDown(k * 0.2);
   ligneTableau(TX.totalHonoraires, fac.montant_ht, { gras: true });
 
   // --- Frais (montant global, pas de détail nommé dans cette passe) ---
   if (Number(fac.montant_frais) > 0) {
-    doc.moveDown(0.8);
+    doc.moveDown(k * 0.8);
     ligneTableau(TX.frais, fac.montant_frais, { gras: true });
   }
 
   // --- Débours (avancés pour le compte du client, hors TVA) ---
   if (debours.length || Number(fac.montant_debours) > 0) {
-    doc.moveDown(0.9);
+    doc.moveDown(k * 0.9);
     doc.font("Helvetica-Bold").fontSize(11).fillColor(STYLE.bleu).text(TX.debours, xLabel);
     doc.fillColor(STYLE.texte);
     doc.lineWidth(0.8).moveTo(xLabel, doc.y + 3).lineTo(xLabel + largeurPage, doc.y + 3).strokeColor(STYLE.bleu).stroke();
@@ -342,7 +344,7 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   // supporte pas de rect semi-transparent sous du texte déjà écrit).
   // 27/12/2026 : plus aéré ; en devise étrangère, l'équivalent en FCFA est donné EN CHIFFRES dans
   // l'encadré (comme sur les anciennes notes du cabinet), avec le taux appliqué.
-  doc.moveDown(1);
+  doc.moveDown(k * 1);
   const yBox = doc.y;
   const enDevise = fac.devise !== "XOF";
   const hauteurBox = enDevise ? 90 : 62;
@@ -373,7 +375,7 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   }
 
   // --- Montant en toutes lettres ---
-  doc.moveDown(1);
+  doc.moveDown(k * 1);
   // libelle_principal (« xof » ou « devise ») décide quel montant est
   // énoncé en premier quand la facture est en devise étrangère — champ
   // prévu au schéma depuis le 17/08/2026, jamais lu par aucun code avant
@@ -399,36 +401,37 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
   }
 
   // --- Mention libre + formule de politesse ---
-  doc.moveDown(0.8);
+  doc.moveDown(k * 0.8);
+  const yReglement = doc.y;
   if (fac.statut !== "annulee") {
-    doc.font("Helvetica").fontSize(9).text(TX.reglement, xLabel);
+    doc.font("Helvetica").fontSize(9).text(TX.reglement, xLabel, yReglement);
   }
+  // Signature (raison sociale) sur la même ligne, à droite.
+  const yApres = doc.y;
+  doc.font("Helvetica-Bold").fontSize(10).text(cab.raison_sociale || "", xLabel, yReglement, { width: largeurPage, align: "right" });
+  doc.y = Math.max(yApres, doc.y);
   if (fac.mention) {
-    doc.moveDown(0.3);
+    doc.moveDown(k * 0.3);
     doc.font("Helvetica-Bold").fontSize(9).text(TX.mention(tr("mention", fac.mention)), xLabel, doc.y, { width: largeurPage });
   }
 
-  // --- Signature ---
-  doc.moveDown(1.2);
-  doc.font("Helvetica-Bold").fontSize(10).text(cab.raison_sociale || "", xLabel, doc.y, { width: largeurPage, align: "right" });
-
   // --- Règlement (paiements déjà reçus) ---
   const regle = paiements.reduce((s, p) => s + Number(p.montant), 0);
-  doc.moveDown(1);
+  doc.moveDown(k * 1);
   if (paiements.length) {
     doc.font("Helvetica-Bold").fontSize(9).text(TX.regle(fm(regle), fac.devise) + (regle < Number(fac.montant_ttc) ? TX.resteDu(fm(Number(fac.montant_ttc) - regle), fac.devise) : ""));
   }
 
   // --- Informations de paiement (NIF + RIB) ---
   if (fac.statut !== "annulee" && (cab.nif || compte || comptesMobile.length)) {
-    doc.moveDown(1);
+    doc.moveDown(k * 1);
     doc.font("Helvetica-Bold").fontSize(9).fillColor(STYLE.bleu).text(TX.infosPaiement, xLabel);
     doc.fillColor(STYLE.texte).font("Helvetica").fontSize(8);
     doc.text(TX.referencesVirement);
     if (cab.nif) doc.text(TX.nif(cab.raison_sociale || TX.cabinet, cab.nif));
     const libellesOperateur = { orange_money: "Orange Money", moov_money: "Moov Money", wave: "Wave", sama_money: "Sama Money", autre: "Mobile money" };
     const ecrireCompte = (c) => {
-      doc.moveDown(0.3);
+      doc.moveDown(k * 0.3);
       if (c.type === "mobile_money") {
         doc.font("Helvetica-Bold").text(`${libellesOperateur[c.operateur] || "Mobile money"} — ${c.telephone || ""}`);
         doc.font("Helvetica").text(c.intitule);
@@ -439,12 +442,13 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
       if (c.code_banque || c.code_guichet || c.numero || c.cle_rib) {
         doc.text(TX.codes(c.code_banque || "—", c.code_guichet || "—", c.numero || "—", c.cle_rib || "—"));
       }
-      if (c.iban) doc.text(TX.iban + c.iban);
-      if (c.bic) doc.text(TX.bic + c.bic);
+      // IBAN et BIC sur une même ligne (gain de hauteur).
+      const ibanBic = [c.iban && (TX.iban + c.iban), c.bic && (TX.bic + c.bic)].filter(Boolean).join("      ");
+      if (ibanBic) doc.text(ibanBic);
     };
     if (compte) ecrireCompte(compte);
     if (comptesMobile.length) {
-      doc.moveDown(0.3);
+      doc.moveDown(k * 0.3);
       doc.font("Helvetica-Bold").text(TX.paiementMobile);
       for (const m of comptesMobile) doc.font("Helvetica").text(`${libellesOperateur[m.operateur] || "Mobile money"} : ${m.telephone || ""}`);
     }
@@ -452,7 +456,7 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
 
   // --- Pied de page ---
   if (cab.mentions_legales) {
-    doc.moveDown(1.5);
+    doc.moveDown(k * 1.5);
     doc.font("Helvetica").fontSize(7).fillColor(STYLE.grisClair).text(tr("mentions_legales", cab.mentions_legales), xLabel, doc.y, { width: largeurPage });
     doc.fillColor(STYLE.texte);
   }
@@ -477,11 +481,36 @@ async function envoyerFacturePdf(pool, factureId, res, langue = "fr") {
   // compress:false — fichier texte-only d'une page, différence de taille
   // négligeable ; en échange le flux reste lisible tel quel (débogage,
   // tests de non-régression sur le contenu sans dépendre d'un parseur PDF).
-  const doc = new PDFDocument({ size: "A4", margin: 50, compress: false });
-  doc.pipe(res);
-  dessinerFacture(doc, donnees);
-  doc.end();
+  res.end(await rendreSurUnePageSiPossible(donnees));
   return true;
+}
+
+// Rend le PDF dans un Buffer. Présentation aérée d'abord ; si elle déborde sur une 2e page, les espaces sont
+// resserrés par paliers pour que la facture tienne sur UNE page (27/12/2026). Si même le palier le plus serré
+// ne suffit pas (longue liste de prestations), on garde la version aérée sur plusieurs pages.
+function rendrePdf(donnees, densite) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: "A4", margin: 50, compress: false, bufferPages: true });
+    const morceaux = [];
+    doc.on("data", (c) => morceaux.push(c));
+    doc.on("error", reject);
+    doc.on("end", () => resolve({ buf: Buffer.concat(morceaux), pages: pages }));
+    let pages = 1;
+    try {
+      dessinerFacture(doc, { ...donnees, densite });
+      pages = doc.bufferedPageRange().count;
+      doc.end();
+    } catch (e) { reject(e); }
+  });
+}
+async function rendreSurUnePageSiPossible(donnees) {
+  const premier = await rendrePdf(donnees, 1);
+  if (premier.pages === 1) return premier.buf;
+  for (const densite of [0.8, 0.65, 0.5]) {
+    const essai = await rendrePdf(donnees, densite);
+    if (essai.pages === 1) return essai.buf;
+  }
+  return premier.buf;
 }
 
 // null si la traduction est confirmée et à jour, sinon le message à renvoyer à l'utilisateur.
@@ -492,4 +521,4 @@ function traductionIncomplete(donnees) {
   return aRevoir.length ? "La traduction anglaise est à revoir : un texte français a changé depuis la confirmation." : null;
 }
 
-module.exports = { envoyerFacturePdf, chargerDonnees, dessinerFacture, champsTraduisibles, traductionAJour, traductionIncomplete, STYLE };
+module.exports = { envoyerFacturePdf, rendreSurUnePageSiPossible, chargerDonnees, dessinerFacture, champsTraduisibles, traductionAJour, traductionIncomplete, STYLE };

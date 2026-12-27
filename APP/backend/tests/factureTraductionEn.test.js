@@ -88,6 +88,8 @@ test("version anglaise : refusée tant que non confirmée, puis libellés anglai
   expect((await request(app).get(`/api/factures/${id}/pdf?langue=en`).set("Authorization", `Bearer ${token}`)).status).toBe(409);
   const fr = (await pdf(id));
   expect(extraireTexteVisible(fr.body)).toContain("NOTE D'HONORAIRES");
+  // une facture courante tient sur UNE page (présentation aérée, repli automatique si besoin)
+  expect((fr.body.toString("latin1").match(/\/Type \/Page\n/g) || []).length).toBe(1);
 
   const t = (await request(app).get(`/api/factures/${id}/traduction-en`).set("Authorization", `Bearer ${token}`)).body;
   expect(t.prete).toBe(false);
