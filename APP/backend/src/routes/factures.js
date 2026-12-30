@@ -101,6 +101,26 @@ router.get("/debours", requirePermission("factures.creer"), async (req, res) => 
   }
 });
 
+// Fiche payeur minimale (30/12/2026) : lecture et contrôle des champs saisis, puis création. Sert à l'émission et à la correction.
+function lireFichePayeur(n) {
+  const texte = (v) => (String(v ?? "").trim() || null);
+  const type = ["physique", "morale", "entrepreneur_individuel"].includes(n?.type) ? n.type : "morale";
+  const fiche = { type, denomination: texte(n?.denomination), prenom: texte(n?.prenom), nom: texte(n?.nom),
+    adresse: texte(n?.adresse), ville: texte(n?.ville), pays: texte(n?.pays), rccm: texte(n?.rccm), nif: texte(n?.nif) };
+  const manque = type === "morale" ? !fiche.denomination : !fiche.nom;
+  return { fiche, erreur: manque ? (type === "morale" ? "Nom du payeur requis." : "Nom du payeur requis (nom et prénom).") : null };
+}
+async function creerFichePayeur(db, fiche, req) {
+  const { rows: [nouveau] } = await db.query(
+    `INSERT INTO clients (type, denomination, prenom, nom, adresse, ville, pays, rccm, nif, cree_par)
+     VALUES ($1::type_client,$2,$3,$4,$5,$6,COALESCE($7,'Mali'),$8,$9,$10::uuid) RETURNING id`,
+    [fiche.type, fiche.type === "morale" ? fiche.denomination : null, fiche.prenom, fiche.type === "morale" ? null : fiche.nom,
+     fiche.adresse, fiche.ville, fiche.pays, fiche.rccm, fiche.nif, req.user.sub]);
+  await logAudit({ utilisateurId: req.user.sub, action: "creer_client", entite: "clients", entiteId: nouveau.id,
+    details: { via: "payeur_facture", denomination: fiche.denomination || fiche.nom }, ip: req.ip });
+  return nouveau.id;
+}
+
 // Une facture à diffusion restreinte ne s'ouvre (PDF, paiements) que pour les personnes habilitées et son auteur.
 async function accesRestreint(req, res, next) {
   try {
@@ -502,22 +522,12 @@ router.post("/", requirePermission("factures.creer"), async (req, res) => {
         await client.query("ROLLBACK");
         return res.status(403).json({ error: "Vous ne pouvez pas créer de fiche client : choisissez un payeur déjà enregistré." });
       }
-      const n = b.payeur_nouveau;
-      const texte = (v) => (String(v ?? "").trim() || null);
-      const type = ["physique", "morale", "entrepreneur_individuel"].includes(n.type) ? n.type : "morale";
-      const denomination = texte(n.denomination);
-      if ((type === "morale" ? !denomination : !texte(n.nom))) {
+      const lue = lireFichePayeur(b.payeur_nouveau);
+      if (lue.erreur) {
         await client.query("ROLLBACK");
-        return res.status(400).json({ error: type === "morale" ? "Nom du payeur requis." : "Nom du payeur requis (nom et prénom)." });
+        return res.status(400).json({ error: lue.erreur });
       }
-      const { rows: [nouveau] } = await client.query(
-        `INSERT INTO clients (type, denomination, prenom, nom, adresse, ville, pays, rccm, nif, cree_par)
-         VALUES ($1::type_client,$2,$3,$4,$5,$6,COALESCE($7,'Mali'),$8,$9,$10::uuid) RETURNING id`,
-        [type, type === "morale" ? denomination : null, texte(n.prenom), type === "morale" ? null : texte(n.nom),
-         texte(n.adresse), texte(n.ville), texte(n.pays), texte(n.rccm), texte(n.nif), req.user.sub]);
-      payeurId = nouveau.id;
-      await logAudit({ utilisateurId: req.user.sub, action: "creer_client", entite: "clients", entiteId: payeurId,
-        details: { via: "payeur_facture", denomination: denomination || texte(n.nom) }, ip: req.ip });
+      payeurId = await creerFichePayeur(client, lue.fiche, req);
     } else if (b.payeur_client_id) {
       if (!/^[0-9a-f-]{36}$/i.test(String(b.payeur_client_id))) {
         await client.query("ROLLBACK");
@@ -769,12 +779,20 @@ router.put("/:id", requireAnyPermission(["factures.annuler", "factures.corriger_
       return res.status(403).json({ error: "Vous n'êtes autorisé qu'à corriger la TVA de cette facture." });
     }
     // Payeur (30/12/2026) : aucun effet sur les montants ; associés et administration générale ; autorisé même après paiement.
-    const payeurTouche = Object.prototype.hasOwnProperty.call(b, "payeur_client_id");
+    const payeurTouche = Object.prototype.hasOwnProperty.call(b, "payeur_client_id") || Boolean(b.payeur_nouveau);
     if (payeurTouche && !(await peut("factures.corriger_payeur"))) {
       return res.status(403).json({ error: "Seuls les associés et l'administration générale corrigent le payeur d'une facture." });
     }
     let nouveauPayeur = null;
-    if (payeurTouche && b.payeur_client_id) {
+    let fichePayeur = null;
+    if (b.payeur_nouveau) {
+      if (!(await peut("clients.creer"))) {
+        return res.status(403).json({ error: "Vous ne pouvez pas créer de fiche client : choisissez un payeur déjà enregistré." });
+      }
+      const lue = lireFichePayeur(b.payeur_nouveau);
+      if (lue.erreur) return res.status(400).json({ error: lue.erreur });
+      fichePayeur = lue.fiche;
+    } else if (payeurTouche && b.payeur_client_id) {
       const { rows: [pc] } = /^[0-9a-f-]{36}$/i.test(String(b.payeur_client_id))
         ? await pool.query("SELECT id FROM clients WHERE id = $1::uuid", [b.payeur_client_id]) : { rows: [] };
       if (!pc) return res.status(400).json({ error: "Payeur introuvable." });
@@ -893,6 +911,7 @@ router.put("/:id", requireAnyPermission(["factures.annuler", "factures.corriger_
         `SELECT f.client_id, f.payeur_client_id,
                 (SELECT COALESCE(NULLIF(x.denomination, ''), x.prenom || ' ' || x.nom) FROM clients x WHERE x.id = f.payeur_client_id) AS ancien
          FROM factures f WHERE f.id = $1`, [req.params.id]);
+      if (fichePayeur) nouveauPayeur = await creerFichePayeur(pool, fichePayeur, req);
       const cible = nouveauPayeur === av.client_id ? null : nouveauPayeur;
       if ((cible || null) !== (av.payeur_client_id || null)) {
         await pool.query("UPDATE factures SET payeur_client_id = $1::uuid WHERE id = $2", [cible, req.params.id]);

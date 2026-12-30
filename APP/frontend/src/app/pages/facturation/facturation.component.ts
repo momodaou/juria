@@ -421,12 +421,12 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
               <tr class="edition">
                 <td [attr.colspan]="nbColonnes()">
                   <b>Payeur de la facture {{ f.numero }}</b>
-                  <div style="max-width:460px;margin:8px 0">
-                    <app-client-picker [valeur]="payeurEdit" [nomInitial]="f.payeur_nom" placeholder="Rechercher le payeur…" (valeurChange)="payeurEdit = $event" />
+                  <div style="max-width:560px;margin:8px 0">
+                    @for (k of [clePayeur()]; track k) { <app-payeur-facture [clientId]="f.payeur_client_id" [nomInitial]="f.payeur_nom" (payeurChange)="payeurEdit = $event" /> }
                   </div>
                   <p class="hint">Aucun montant ne change. Le PDF affichera le nouveau payeur sous « DOIT » ; une facture déjà remise doit être renvoyée. La correction est tracée dans le journal.</p>
                   @if (erreur()) { <p class="err">{{ erreur() }}</p> }
-                  <button class="lien" (click)="enregistrerPayeur(f)" [disabled]="!payeurEdit">Enregistrer</button>
+                  <button class="lien" (click)="enregistrerPayeur(f)" [disabled]="!payeurEdit?.client_id && !payeurEdit?.nouveau">Enregistrer</button>
                   @if (f.payeur_client_id) { <button class="lien" (click)="enregistrerPayeur(f, true)">Retirer le payeur (le client paie)</button> }
                   <button class="lien" (click)="payeurEditId.set(null)">Annuler</button>
                 </td>
@@ -1006,12 +1006,13 @@ export class FacturationComponent implements OnInit {
   }
   // Correction du payeur d'une facture déjà émise.
   readonly payeurEditId = signal<string | null>(null);
-  payeurEdit: string | null = null;
-  ouvrirCorrectionPayeur(f: any): void { this.erreur.set(''); this.payeurEdit = f.payeur_client_id ?? null; this.payeurEditId.set(f.id); }
+  payeurEdit: PayeurChoisi = null;
+  ouvrirCorrectionPayeur(f: any): void { this.erreur.set(''); this.payeurEdit = f.payeur_client_id ? { client_id: f.payeur_client_id } : null; this.clePayeur.update((k) => k + 1); this.payeurEditId.set(f.id); }
   enregistrerPayeur(f: any, retirer = false): void {
     this.erreur.set('');
-    const cible = retirer ? null : this.payeurEdit;
-    this.api.modifierFacture(f.id, { payeur_client_id: cible }).subscribe({
+    const p = retirer ? null : this.payeurEdit;
+    const corps = p?.nouveau ? { payeur_nouveau: p.nouveau } : { payeur_client_id: p?.client_id ?? null };
+    this.api.modifierFacture(f.id, corps).subscribe({
       next: () => { this.payeurEditId.set(null); this.message.set(`Payeur de la facture ${f.numero} mis à jour. Si elle a déjà été remise, renvoyez-la au nouveau payeur.`); this.rafraichir(); },
       error: (e) => this.erreur.set(e?.error?.error ?? 'Correction impossible.'),
     });

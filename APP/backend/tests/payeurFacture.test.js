@@ -85,6 +85,15 @@ test("correction du payeur d'une facture émise : associés et administration g�
   const j = await pool.query("SELECT details FROM journal_audit WHERE action = 'corriger_payeur_facture' AND entite_id = $1 ORDER BY horodatage", [id]);
   expect(j.rows.map((r) => [!!r.details.payeur_avant, !!r.details.payeur_apres])).toEqual([[false, true], [true, false]]);
   expect((await corriger("associe", "00000000-0000-0000-0000-000000000000")).status).toBe(400);
+  // payeur non enregistré : fiche créée à la correction (refusé sans droit de créer un client ; contrôle des champs)
+  const nv = (role, payeur) => request(app).put(`/api/factures/${id}`).set(auth(role)).send({ payeur_nouveau: payeur });
+  expect((await nv("associe", { type: "morale", denomination: " " })).status).toBe(400);
+  expect((await nv("comptable", { type: "morale", denomination: "Refusé SA" })).status).toBe(403);
+  expect((await nv("associe", { type: "morale", denomination: "Cabinet créé à la correction", ville: "Lyon", pays: "France" })).status).toBe(200);
+  const l = (await liste(`dossier_id=${dossierId}`)).find((x) => x.id === id);
+  expect(l.payeur_nom).toBe("Cabinet créé à la correction");
+  const j2 = await pool.query("SELECT 1 FROM clients WHERE denomination = 'Cabinet créé à la correction' AND ville = 'Lyon'");
+  expect(j2.rowCount).toBe(1);
   await request(app).post(`/api/factures/${id}/annuler`).set(auth("associe"));
   const f2 = await emettre("associe");
   await request(app).post(`/api/factures/${f2.body.id}/annuler`).set(auth("associe"));
