@@ -643,7 +643,7 @@ router.delete("/:id", requirePermission("clients.supprimer"), async (req, res) =
       `SELECT
          (SELECT count(*) FROM dossiers WHERE client_id = $1) AS dossiers,
          (SELECT count(*) FROM dossier_clients_additionnels WHERE client_id = $1) AS dossiers_additionnels,
-         (SELECT count(*) FROM factures WHERE client_id = $1) AS factures,
+         (SELECT count(*) FROM factures WHERE client_id = $1 OR payeur_client_id = $1) AS factures,
          (SELECT count(*) FROM client_pieces_kyc WHERE client_id = $1) AS pieces_kyc,
          (SELECT count(*) FROM originaux_confies WHERE client_id = $1) AS originaux,
          (SELECT count(*) FROM client_liens WHERE client_id = $1 OR lie_a_id = $1) AS liens`,

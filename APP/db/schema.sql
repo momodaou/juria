@@ -6465,3 +6465,13 @@ ALTER TABLE dossiers ADD COLUMN IF NOT EXISTS montant_convenu_devise CHAR(3) NOT
 ALTER TABLE factures ADD COLUMN IF NOT EXISTS traduction_en JSONB;
 ALTER TABLE factures ADD COLUMN IF NOT EXISTS traduction_en_validee_le TIMESTAMPTZ;
 ALTER TABLE factures ADD COLUMN IF NOT EXISTS traduction_en_validee_par UUID REFERENCES utilisateurs(id);
+
+-- =====================================================================
+-- 30/12/2026 — Payeur d'une facture (débiteur différent du client du dossier). NULL = le client lui-même. Idempotent.
+-- =====================================================================
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS payeur_client_id UUID REFERENCES clients(id);
+CREATE INDEX IF NOT EXISTS idx_factures_payeur ON factures(payeur_client_id) WHERE payeur_client_id IS NOT NULL;
+INSERT INTO permissions_role (role, action_code, autorise)
+SELECT p.role, 'factures.corriger_payeur', p.role::text IN ('associe','admin_general')
+FROM (SELECT DISTINCT role FROM permissions_role) AS p
+ON CONFLICT (role, action_code) DO NOTHING;

@@ -134,7 +134,7 @@ router.get("/especes-a-deposer", requirePermission("factures.consulter"), async 
       `SELECT p.id, p.facture_id, f.numero AS facture_numero, p.date_paiement, p.montant, p.devise,
               p.references_paiement->>'numero_recu' AS numero_recu,
               COALESCE(NULLIF(c.denomination, ''), c.prenom || ' ' || c.nom) AS client
-       FROM paiements p JOIN factures f ON f.id = p.facture_id JOIN clients c ON c.id = f.client_id
+       FROM paiements p JOIN factures f ON f.id = p.facture_id JOIN clients c ON c.id = COALESCE(f.payeur_client_id, f.client_id)
        WHERE p.depot_statut = 'en_attente' AND ($1::boolean OR NOT f.diffusion_restreinte OR f.emise_par = $2::uuid) ORDER BY p.date_paiement, p.cree_le`,
       [await voitRestreintes(req.user), req.user.sub]
     );
@@ -166,10 +166,10 @@ router.post("/paiements/:paiementId/depot", requirePermission("factures.paiement
 router.get("/impayees", requirePermission("factures.consulter"), async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT f.id, f.numero, f.client_id, f.montant_ttc, f.devise, f.statut, f.date_echeance,
+      `SELECT f.id, f.numero, c.id AS client_id, f.montant_ttc, f.devise, f.statut, f.date_echeance,
               COALESCE(NULLIF(c.denomination, ''), c.prenom || ' ' || c.nom) AS client,
               f.montant_ttc - COALESCE((SELECT SUM(montant) FROM paiements p WHERE p.facture_id = f.id),0) AS reste
-       FROM factures f JOIN clients c ON c.id = f.client_id
+       FROM factures f JOIN clients c ON c.id = COALESCE(f.payeur_client_id, f.client_id)
        WHERE f.statut IN ('emise','partielle','impayee') AND ($1::boolean OR NOT f.diffusion_restreinte OR f.emise_par = $2::uuid)
        ORDER BY f.date_echeance NULLS LAST`,
       [await voitRestreintes(req.user), req.user.sub]
@@ -192,21 +192,21 @@ router.get("/encaissements", requirePermission("factures.consulter"), async (req
   if (mode) { params.push(mode); clauses.push(`p.mode = $${params.length}::mode_paiement`); }
   if (debut) { params.push(debut); clauses.push(`p.date_paiement >= $${params.length}::date`); }
   if (fin) { params.push(fin); clauses.push(`p.date_paiement <= $${params.length}::date`); }
-  if (client_id) { params.push(client_id); clauses.push(`f.client_id = $${params.length}::uuid`); }
+  if (client_id) { params.push(client_id); clauses.push(`COALESCE(f.payeur_client_id, f.client_id) = $${params.length}::uuid`); }
   if (dossier_id) { params.push(dossier_id); clauses.push(`f.dossier_id = $${params.length}::uuid`); }
   try {
     params.push(await voitRestreintes(req.user), req.user.sub);
     clauses.push(`($${params.length - 1}::boolean OR NOT f.diffusion_restreinte OR f.emise_par = $${params.length}::uuid)`);
     const where = `WHERE ${clauses.join(" AND ")}`;
     const { rows } = await pool.query(
-      `SELECT p.id, p.facture_id, f.numero AS facture_numero, f.client_id, f.dossier_id,
+      `SELECT p.id, p.facture_id, f.numero AS facture_numero, c.id AS client_id, f.dossier_id,
               d.numero AS dossier_numero, p.date_paiement, p.mode, p.montant, p.devise,
               COALESCE(p.montant_xof, p.montant) AS montant_xof, p.reference,
               p.frais_retenus, p.frais_a_charge, p.depot_statut, cb.intitule AS compte_intitule,
               COALESCE(NULLIF(c.denomination, ''), c.prenom || ' ' || c.nom) AS client
        FROM paiements p
        JOIN factures f ON f.id = p.facture_id
-       JOIN clients c ON c.id = f.client_id
+       JOIN clients c ON c.id = COALESCE(f.payeur_client_id, f.client_id)
        LEFT JOIN dossiers d ON d.id = f.dossier_id
        LEFT JOIN comptes_bancaires cb ON cb.id = p.compte_id
        ${where}
@@ -251,7 +251,7 @@ router.get("/", requireAnyPermission(["factures.consulter", "factures.consulter_
     // d'abonnement de son client (pour ne pas facturer deux fois). Jamais la liste du cabinet.
     if (await estAutorise(req.user.role, "factures.consulter", req.user.sub)) {
       if (dossier_id) { params.push(dossier_id); clauses.push(`f.dossier_id = $${params.length}`); }
-      if (client_id) { params.push(client_id); clauses.push(`f.client_id = $${params.length}`); }
+      if (client_id) { params.push(client_id); clauses.push(`(f.client_id = $${params.length} OR f.payeur_client_id = $${params.length})`); }
     } else {
       if (!/^[0-9a-f-]{36}$/i.test(String(dossier_id || ""))) {
         return res.status(403).json({ error: "Choisissez un dossier : seule la consultation par dossier vous est ouverte." });
@@ -266,7 +266,8 @@ router.get("/", requireAnyPermission(["factures.consulter", "factures.consulter_
       `SELECT f.id, f.numero, f.objet, f.mode, f.montant_ht, f.taux_tva, f.montant_frais, f.montant_debours, f.montant_ttc, f.devise,
               f.taux_applique, f.montant_ttc_xof, f.statut, f.mention, f.mode_reglement, f.compte_reglement_id,
               f.date_emission, f.numero_origine, f.date_echeance, f.dossier_id, f.client_id, f.retro_exclue, f.avec_tva, f.motif_exoneration, ${procedureDe("f").select},
-              f.emise_par, f.diffusion_restreinte, f.restriction_motif,
+              f.emise_par, f.diffusion_restreinte, f.restriction_motif, f.payeur_client_id,
+              COALESCE(NULLIF(py.denomination, ''), py.prenom || ' ' || py.nom) AS payeur_nom,
               (SELECT u.prenom || ' ' || u.nom FROM utilisateurs u WHERE u.id = f.emise_par) AS emise_par_nom,
               f.cree_le, inter.nom AS modifiee_par_nom, inter.le AS modifiee_le,
               COALESCE(NULLIF(c.denomination, ''), c.prenom || ' ' || c.nom) AS client,
@@ -276,6 +277,7 @@ router.get("/", requireAnyPermission(["factures.consulter", "factures.consulter_
                    ELSE f.montant_ttc - COALESCE((SELECT SUM(p.montant) FROM paiements p WHERE p.facture_id = f.id),0) END AS reliquat
        FROM factures f
        JOIN clients c ON c.id = f.client_id
+       LEFT JOIN clients py ON py.id = f.payeur_client_id
        LEFT JOIN dossiers d ON d.id = f.dossier_id
        LEFT JOIN LATERAL (
          SELECT u.prenom || ' ' || u.nom AS nom, j.horodatage AS le
@@ -493,6 +495,42 @@ router.post("/", requirePermission("factures.creer"), async (req, res) => {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "client_id ou dossier_id valide requis" });
     }
+    // 30/12/2026 — payeur (débiteur) différent du client : un client existant, ou une fiche minimale créée ici.
+    let payeurId = null;
+    if (b.payeur_nouveau) {
+      if (!(await estAutorise(req.user.role, "clients.creer", req.user.sub))) {
+        await client.query("ROLLBACK");
+        return res.status(403).json({ error: "Vous ne pouvez pas créer de fiche client : choisissez un payeur déjà enregistré." });
+      }
+      const n = b.payeur_nouveau;
+      const texte = (v) => (String(v ?? "").trim() || null);
+      const type = ["physique", "morale", "entrepreneur_individuel"].includes(n.type) ? n.type : "morale";
+      const denomination = texte(n.denomination);
+      if ((type === "morale" ? !denomination : !texte(n.nom))) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: type === "morale" ? "Nom du payeur requis." : "Nom du payeur requis (nom et prénom)." });
+      }
+      const { rows: [nouveau] } = await client.query(
+        `INSERT INTO clients (type, denomination, prenom, nom, adresse, ville, pays, rccm, nif, cree_par)
+         VALUES ($1::type_client,$2,$3,$4,$5,$6,COALESCE($7,'Mali'),$8,$9,$10::uuid) RETURNING id`,
+        [type, type === "morale" ? denomination : null, texte(n.prenom), type === "morale" ? null : texte(n.nom),
+         texte(n.adresse), texte(n.ville), texte(n.pays), texte(n.rccm), texte(n.nif), req.user.sub]);
+      payeurId = nouveau.id;
+      await logAudit({ utilisateurId: req.user.sub, action: "creer_client", entite: "clients", entiteId: payeurId,
+        details: { via: "payeur_facture", denomination: denomination || texte(n.nom) }, ip: req.ip });
+    } else if (b.payeur_client_id) {
+      if (!/^[0-9a-f-]{36}$/i.test(String(b.payeur_client_id))) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "Payeur invalide." });
+      }
+      const { rows: [existe] } = await client.query("SELECT id FROM clients WHERE id = $1::uuid", [b.payeur_client_id]);
+      if (!existe) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "Payeur introuvable." });
+      }
+      payeurId = existe.id;
+    }
+    if (payeurId === clientId) payeurId = null;
     if (!b.mode) {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "mode d'honoraires requis" });
@@ -562,16 +600,16 @@ router.post("/", requirePermission("factures.creer"), async (req, res) => {
           provision, devise, taux_applique, date_taux, taux_verrouille, montant_ttc_xof,
           libelle_principal, montant_frais, montant_debours, statut, date_emission, date_echeance,
           mode_reglement, compte_reglement_id, mention, objet, numero_origine, instance_id, retro_exclue, retro_exclue_motif,
-          avec_tva, motif_exoneration, emise_par)
+          avec_tva, motif_exoneration, emise_par, payeur_client_id)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9,0),$10,$11,COALESCE($21::date, current_date),TRUE,$12,
-               $13,$14,$15,'emise',COALESCE($21::date, current_date),$16,$17,$18,$19,$20,$22,$23::uuid,$24,$25,$26,$27,$28::uuid)
+               $13,$14,$15,'emise',COALESCE($21::date, current_date),$16,$17,$18,$19,$20,$22,$23::uuid,$24,$25,$26,$27,$28::uuid,$29::uuid)
        RETURNING id, numero, numero_origine, date_emission::text AS date_emission, objet, montant_ht, montant_ttc, devise, taux_applique, montant_ttc_xof,
                  montant_frais, montant_debours, statut`,
       [numero, clientId, dossierId, b.mode, ht, tauxTva, tva, ttc, b.provision,
        devise, taux, ttcXof, libellePrincipal, frais, debours, b.date_echeance || null,
        b.mode_reglement || null, b.compte_reglement_id || null, b.mention || null, b.objet || null,
        emission.date, origine.numero, instanceId, retroExclue, retroExclue ? MOTIF_INCIDENT_AUTO : null,
-       avecTvaCreation, avecTvaCreation ? null : (String(b.motif_exoneration || "").trim() || null), req.user.sub]
+       avecTvaCreation, avecTvaCreation ? null : (String(b.motif_exoneration || "").trim() || null), req.user.sub, payeurId]
     );
 
     // Acompte / provision reçu à l'émission (16/10/2026) : un premier
@@ -697,7 +735,7 @@ router.post("/:id/annuler", requirePermission("factures.annuler"), async (req, r
 // 28/11/2026 — droits champ par champ : HT/frais = factures.corriger_montant (associés) ; TVA = factures.corriger_tva
 // (associés + admin générale) ; les autres champs (objet, mode, dates, règlement, mention, procédure) = factures.annuler.
 const CHAMPS_ADMINISTRATIFS = ["objet", "mode", "date_emission", "numero_origine", "date_echeance", "mode_reglement", "compte_reglement_id", "mention", "instance_id"];
-router.put("/:id", requireAnyPermission(["factures.annuler", "factures.corriger_montant", "factures.corriger_tva"]), async (req, res) => {
+router.put("/:id", requireAnyPermission(["factures.annuler", "factures.corriger_montant", "factures.corriger_tva", "factures.corriger_payeur"]), async (req, res) => {
   const b = req.body || {};
   try {
     const cur = await pool.query(
@@ -729,6 +767,18 @@ router.put("/:id", requireAnyPermission(["factures.annuler", "factures.corriger_
     }
     if (adminTouche && !(await peut("factures.annuler"))) {
       return res.status(403).json({ error: "Vous n'êtes autorisé qu'à corriger la TVA de cette facture." });
+    }
+    // Payeur (30/12/2026) : aucun effet sur les montants ; associés et administration générale ; autorisé même après paiement.
+    const payeurTouche = Object.prototype.hasOwnProperty.call(b, "payeur_client_id");
+    if (payeurTouche && !(await peut("factures.corriger_payeur"))) {
+      return res.status(403).json({ error: "Seuls les associés et l'administration générale corrigent le payeur d'une facture." });
+    }
+    let nouveauPayeur = null;
+    if (payeurTouche && b.payeur_client_id) {
+      const { rows: [pc] } = /^[0-9a-f-]{36}$/i.test(String(b.payeur_client_id))
+        ? await pool.query("SELECT id FROM clients WHERE id = $1::uuid", [b.payeur_client_id]) : { rows: [] };
+      if (!pc) return res.status(400).json({ error: "Payeur introuvable." });
+      nouveauPayeur = pc.id;
     }
 
     // Date d'émission (07/11/2026) : corrigible, jamais dans le futur, jamais après un paiement déjà enregistré ;
@@ -837,6 +887,22 @@ router.put("/:id", requireAnyPermission(["factures.annuler", "factures.corriger_
                 retro_exclue = retro_exclue OR $2::boolean,
                 retro_exclue_motif = CASE WHEN $2::boolean AND NOT retro_exclue THEN $3 ELSE retro_exclue_motif END
          WHERE id = $4`, [nouvelle, exclue, MOTIF_INCIDENT_AUTO, req.params.id]);
+    }
+    if (payeurTouche) {
+      const { rows: [av] } = await pool.query(
+        `SELECT f.client_id, f.payeur_client_id,
+                (SELECT COALESCE(NULLIF(x.denomination, ''), x.prenom || ' ' || x.nom) FROM clients x WHERE x.id = f.payeur_client_id) AS ancien
+         FROM factures f WHERE f.id = $1`, [req.params.id]);
+      const cible = nouveauPayeur === av.client_id ? null : nouveauPayeur;
+      if ((cible || null) !== (av.payeur_client_id || null)) {
+        await pool.query("UPDATE factures SET payeur_client_id = $1::uuid WHERE id = $2", [cible, req.params.id]);
+        const { rows: [ap] } = cible
+          ? await pool.query("SELECT COALESCE(NULLIF(denomination, ''), prenom || ' ' || nom) AS nom FROM clients WHERE id = $1", [cible])
+          : { rows: [{ nom: null }] };
+        await logAudit({ utilisateurId: req.user.sub, action: "corriger_payeur_facture", entite: "factures", entiteId: req.params.id,
+          details: { numero: rows[0].numero, payeur_avant: av.ancien || null, payeur_apres: ap.nom || null }, ip: req.ip });
+      }
+      rows[0].payeur_client_id = cible;
     }
     // Trace (avant / après) d'une correction de facture émise ou payée (29/10/2026).
     const changements = diffChamps(cur.rows[0], rows[0], ["objet", "mode", "montant_ht", "taux_tva", "avec_tva", "motif_exoneration", "montant_frais", "montant_ttc", "date_emission", "numero_origine", "date_echeance", "mode_reglement", "compte_reglement_id", "mention"]);

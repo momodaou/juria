@@ -87,9 +87,13 @@ async function chargerDonnees(pool, factureId) {
             COALESCE(NULLIF(c.denomination, ''), c.prenom || ' ' || c.nom) AS client_nom,
             c.adresse AS client_adresse, c.ville AS client_ville, c.pays AS client_pays,
             c.rccm AS client_rccm, c.nif AS client_nif,
+            COALESCE(NULLIF(py.denomination, ''), py.prenom || ' ' || py.nom) AS payeur_nom,
+            py.adresse AS payeur_adresse, py.ville AS payeur_ville, py.pays AS payeur_pays,
+            py.rccm AS payeur_rccm, py.nif AS payeur_nif,
             d.numero AS dossier_numero, d.intitule AS dossier_intitule, d.objet AS dossier_objet
      FROM factures f
      JOIN clients c ON c.id = f.client_id
+     LEFT JOIN clients py ON py.id = f.payeur_client_id
      LEFT JOIN dossiers d ON d.id = f.dossier_id
      WHERE f.id = $1`,
     [factureId]
@@ -262,14 +266,22 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
 
   // --- Bloc « DOIT » (client) ---
   doc.fontSize(9).font("Helvetica-Bold").fillColor(STYLE.bleu).text(TX.doit, xLabel);
-  doc.fillColor(STYLE.texte).font("Helvetica-Bold").fontSize(11).text(fac.client_nom || "—");
+  // 30/12/2026 — le payeur (s'il y en a un) est le débiteur : c'est lui qui figure sous « DOIT », le client du dossier est rappelé.
+  const p = fac.payeur_client_id
+    ? { nom: fac.payeur_nom, adresse: fac.payeur_adresse, ville: fac.payeur_ville, pays: fac.payeur_pays, rccm: fac.payeur_rccm, nif: fac.payeur_nif }
+    : { nom: fac.client_nom, adresse: fac.client_adresse, ville: fac.client_ville, pays: fac.client_pays, rccm: fac.client_rccm, nif: fac.client_nif };
+  doc.fillColor(STYLE.texte).font("Helvetica-Bold").fontSize(11).text(p.nom || "—");
   doc.font("Helvetica").fontSize(10);
-  const adresseFacturation = fac.adresse_facturation || fac.client_adresse;
+  const adresseFacturation = fac.adresse_facturation || p.adresse;
   if (adresseFacturation) doc.text(adresseFacturation);
-  const villePays = [fac.client_ville, fac.client_pays].filter(Boolean).join(", ");
+  const villePays = [p.ville, p.pays].filter(Boolean).join(", ");
   if (villePays) doc.text(villePays);
-  const idClient = [fac.client_rccm && `RCCM ${fac.client_rccm}`, fac.client_nif && `NIF ${fac.client_nif}`].filter(Boolean).join(" · ");
+  const idClient = [p.rccm && `RCCM ${p.rccm}`, p.nif && `NIF ${p.nif}`].filter(Boolean).join(" · ");
   if (idClient) doc.text(idClient);
+  if (fac.payeur_client_id && fac.client_nom) {
+    doc.font("Helvetica-Oblique").fontSize(9.5).fillColor(STYLE.grisClair).text(TX.pourLeCompteDe(fac.client_nom));
+    doc.fillColor(STYLE.texte).font("Helvetica").fontSize(10);
+  }
 
   // --- Dossier suivi par / Objet ---
   doc.moveDown(k * 0.9);

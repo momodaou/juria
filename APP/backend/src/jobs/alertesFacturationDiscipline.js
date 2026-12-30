@@ -58,7 +58,7 @@ async function executerAlerteImpaye(pool, dests, emailsActifs) {
            (current_date - f.date_echeance) AS jours_retard,
            f.alerte_impaye_j60, f.alerte_impaye_j90,
            COALESCE(NULLIF(c.denomination, ''), c.prenom || ' ' || c.nom) AS client
-    FROM factures f JOIN clients c ON c.id = f.client_id
+    FROM factures f JOIN clients c ON c.id = COALESCE(f.payeur_client_id, f.client_id)
     WHERE f.statut IN ('emise','partielle','impayee') AND f.date_echeance IS NOT NULL
       AND (current_date - f.date_echeance) > 60
   `);

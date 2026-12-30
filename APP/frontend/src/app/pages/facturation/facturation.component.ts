@@ -8,6 +8,7 @@ import { ReglementFormComponent } from '../../core/reglement-form.component';
 import { AuthService } from '../../core/auth.service';
 import { DocumentPreviewService } from '../../core/document-preview.service';
 import { ClientPickerComponent } from '../../core/client-picker.component';
+import { PayeurFactureComponent, PayeurChoisi } from '../../core/payeur-facture.component';
 import { DossierPickerComponent } from '../../core/dossier-picker.component';
 import { MenuActionsComponent, ActionMenuItem } from '../../core/menu-actions.component';
 import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../core/procedures';
@@ -15,7 +16,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
 @Component({
   selector: 'app-facturation',
   standalone: true,
-  imports: [DecimalPipe, DatePipe, FormsModule, ClientPickerComponent, DossierPickerComponent, RouterLink, MenuActionsComponent, ReglementFormComponent],
+  imports: [DecimalPipe, DatePipe, FormsModule, ClientPickerComponent, PayeurFactureComponent, DossierPickerComponent, RouterLink, MenuActionsComponent, ReglementFormComponent],
   template: `
     <header class="page-head"><h1>Facturation</h1></header>
 
@@ -112,6 +113,9 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
         <label class="large">Mention (facultatif)
           <input [(ngModel)]="mention" name="mention" placeholder="ex. Frais de virement à la charge du client" />
         </label>
+        <div class="large">
+          @for (k of [clePayeur()]; track k) { <app-payeur-facture (payeurChange)="payeurNouvelle = $event" /> }
+        </div>
         @if (auth.peut('factures.paiement.ajouter')) {
           <label class="case-integrale"><input type="checkbox" [ngModel]="acompteIntegral" (ngModelChange)="choisirIntegral($event)" name="acInt" /> Payée intégralement à l'émission <span class="muted">(le total TTC est repris automatiquement)</span></label>
           @if (!acompteIntegral) {
@@ -162,6 +166,9 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
         <label class="large">Mention (facultatif)
           <input [(ngModel)]="mentionTemps" name="mentionTemps" placeholder="ex. Frais de virement à la charge du client" />
         </label>
+        <div class="large">
+          @for (k of [clePayeur()]; track k) { <app-payeur-facture (payeurChange)="payeurTemps = $event" /> }
+        </div>
         @if (auth.peut('factures.paiement.ajouter')) {
           <label class="case-integrale"><input type="checkbox" [ngModel]="acompteIntegralTemps" (ngModelChange)="choisirIntegralTemps($event)" name="acIntT" /> Payée intégralement à l'émission <span class="muted">(le total TTC est repris automatiquement)</span></label>
           @if (!acompteIntegralTemps) {
@@ -393,7 +400,9 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                 @if (f.modifiee_par_nom) { <div class="muted trace" [title]="'Dernière modification le ' + (f.modifiee_le | date:'dd/MM/yyyy HH:mm')">modifiée par {{ f.modifiee_par_nom }}</div> }
                 @if (f.diffusion_restreinte) { <div><span class="tag haute" [title]="f.restriction_motif || ''">Diffusion restreinte</span></div> }
               </td>
-              <td><a class="lien" [routerLink]="['/clients', f.client_id]">{{ f.client }}</a></td>
+              <td><a class="lien" [routerLink]="['/clients', f.client_id]">{{ f.client }}</a>
+                @if (f.payeur_nom) { <div class="muted trace">Payeur : <a class="lien" [routerLink]="['/clients', f.payeur_client_id]">{{ f.payeur_nom }}</a></div> }
+              </td>
               <td class="nowrap">@if (f.dossier_id) { <a class="lien" [routerLink]="['/dossiers', f.dossier_id]">{{ f.dossier_numero }}</a> } @else { — }
                 @if (mentionProcedureUtile(f.procedure_rang, f.procedure_nature)) {
                   <div class="muted" style="font-size:var(--fs-xs)">{{ mentionProcedure(f.procedure_rang, f.procedure_nature, f.procedure_type) }}</div>
@@ -408,6 +417,21 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
               <td class="nowrap-n"><span class="tag" [class.ok]="f.statut === 'payee'" [class.attente]="f.statut === 'emise' || f.statut === 'partielle'">{{ libelleStatut(f.statut) }}</span>@if (enRetard(f)) { {{ ' ' }}<span class="tag haute" style="margin-left:4px">En retard</span> }</td>
               <td><app-menu-actions [actions]="actionsPourFacture(f)" /></td>
             </tr>
+            @if (payeurEditId() === f.id) {
+              <tr class="edition">
+                <td [attr.colspan]="nbColonnes()">
+                  <b>Payeur de la facture {{ f.numero }}</b>
+                  <div style="max-width:460px;margin:8px 0">
+                    <app-client-picker [valeur]="payeurEdit" [nomInitial]="f.payeur_nom" placeholder="Rechercher le payeur…" (valeurChange)="payeurEdit = $event" />
+                  </div>
+                  <p class="hint">Aucun montant ne change. Le PDF affichera le nouveau payeur sous « DOIT » ; une facture déjà remise doit être renvoyée. La correction est tracée dans le journal.</p>
+                  @if (erreur()) { <p class="err">{{ erreur() }}</p> }
+                  <button class="lien" (click)="enregistrerPayeur(f)" [disabled]="!payeurEdit">Enregistrer</button>
+                  @if (f.payeur_client_id) { <button class="lien" (click)="enregistrerPayeur(f, true)">Retirer le payeur (le client paie)</button> }
+                  <button class="lien" (click)="payeurEditId.set(null)">Annuler</button>
+                </td>
+              </tr>
+            }
             @if (editionId() === f.id) {
               <tr class="edition">
                 <td [attr.colspan]="nbColonnes()">
@@ -972,15 +996,37 @@ export class FacturationComponent implements OnInit {
   private reinitialiserAcompte(): void { this.acompteMontant = null; this.acompteIntegral = false; this.acompte = this.modeleReglement(); this.dateEmission = ''; this.numeroOrigine = ''; }
   private reinitialiserAcompteTemps(): void { this.acompteMontantTemps = null; this.acompteIntegralTemps = false; this.acompteTemps = this.modeleReglement(); this.dateEmissionTemps = ''; this.numeroOrigineTemps = ''; }
 
+  // Payeur (30/12/2026) : celui qui doit, quand ce n'est pas le client du dossier.
+  payeurNouvelle: PayeurChoisi = null;
+  payeurTemps: PayeurChoisi = null;
+  readonly clePayeur = signal(0);
+  private ajouterPayeur(payload: any, p: PayeurChoisi): void {
+    if (p?.client_id) payload.payeur_client_id = p.client_id;
+    else if (p?.nouveau) payload.payeur_nouveau = p.nouveau;
+  }
+  // Correction du payeur d'une facture déjà émise.
+  readonly payeurEditId = signal<string | null>(null);
+  payeurEdit: string | null = null;
+  ouvrirCorrectionPayeur(f: any): void { this.erreur.set(''); this.payeurEdit = f.payeur_client_id ?? null; this.payeurEditId.set(f.id); }
+  enregistrerPayeur(f: any, retirer = false): void {
+    this.erreur.set('');
+    const cible = retirer ? null : this.payeurEdit;
+    this.api.modifierFacture(f.id, { payeur_client_id: cible }).subscribe({
+      next: () => { this.payeurEditId.set(null); this.message.set(`Payeur de la facture ${f.numero} mis à jour. Si elle a déjà été remise, renvoyez-la au nouveau payeur.`); this.rafraichir(); },
+      error: (e) => this.erreur.set(e?.error?.error ?? 'Correction impossible.'),
+    });
+  }
+
   facturerTemps(): void {
     this.message.set(''); this.erreur.set('');
     const payload: any = { dossier_id: this.dossierTempsId, mode: this.modeTemps };
     if (this.tempsSelectionnes().size) payload.temps_ids = Array.from(this.tempsSelectionnes());
     if (this.deboursSelectionnes().size) payload.depense_ids = Array.from(this.deboursSelectionnes());
     this.ajouterInfosReglement(payload, this.etatTemps());
+    this.ajouterPayeur(payload, this.payeurTemps);
     this.creationFactureEnCours.set(true);
     this.api.creerFacture(payload).subscribe({
-      next: (f) => { this.creationFactureEnCours.set(false); this.message.set(`Facture ${f.numero} émise (TTC ${f.montant_ttc} ${f.devise}).`); this.reinitialiserAcompteTemps(); this.rafraichir(); },
+      next: (f) => { this.creationFactureEnCours.set(false); this.message.set(`Facture ${f.numero} émise (TTC ${f.montant_ttc} ${f.devise}).`); this.reinitialiserAcompteTemps(); this.payeurTemps = null; this.clePayeur.update((k) => k + 1); this.rafraichir(); },
       error: (e) => { this.creationFactureEnCours.set(false); this.erreur.set(e?.error?.error ?? 'Émission impossible'); },
     });
   }
@@ -1101,6 +1147,9 @@ export class FacturationComponent implements OnInit {
     // Rétrocessions des avocats apporteurs (13/11/2026) : une facture d'incident postérieur à une procédure préalable s'exclut ici.
     if (f.statut !== 'annulee' && this.auth.peut('retrocessions.creer')) {
       items.push({ label: f.retro_exclue ? 'Réintégrer dans la rétrocession' : 'Exclure de la rétrocession', action: () => this.basculerExclusionRetro(f) });
+    }
+    if (this.auth.peut('factures.corriger_payeur') && f.statut !== 'annulee') {
+      items.push({ label: 'Corriger le payeur', action: () => this.ouvrirCorrectionPayeur(f) });
     }
     if (this.auth.peut('factures.restreindre')) {
       items.push({ label: f.diffusion_restreinte ? 'Lever la diffusion restreinte' : 'Restreindre la diffusion', action: () => this.basculerRestriction(f) });
@@ -1419,6 +1468,7 @@ export class FacturationComponent implements OnInit {
     } else if (this.tva !== null) payload.taux_tva = this.tva;
     if ((this.devise === 'USD' || this.devise === 'GBP') && this.tauxApplique) payload.taux_applique = this.tauxApplique;
     this.ajouterInfosReglement(payload, this.etatNouvelle());
+    this.ajouterPayeur(payload, this.payeurNouvelle);
     this.creationFactureEnCours.set(true);
     this.api.creerFacture(payload).subscribe({
       next: (f) => {
@@ -1427,6 +1477,7 @@ export class FacturationComponent implements OnInit {
         this.montantHt = null; this.tauxApplique = null; this.objet = ''; this.factureClientId = null; this.factureClientNom = null; this.reinitialiserAcompte();
         this.procedureFacture = '';
         this.sansTva = false; this.motifExoneration = '';
+        this.payeurNouvelle = null; this.clePayeur.update((k) => k + 1);
         this.rafraichir();
       },
       error: (e) => { this.creationFactureEnCours.set(false); this.erreur.set(e?.error?.error ?? 'Émission impossible'); },

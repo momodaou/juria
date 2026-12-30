@@ -547,8 +547,8 @@ router.get("/", async (req, res) => {
     let impayesTranches = null;
     if (voitFactures) {
       const ia = await pool.query(
-        `SELECT f.client_id, ${NOM_CLIENT} AS client, f.montant_ttc
-         FROM factures f JOIN clients c ON c.id = f.client_id
+        `SELECT c.id AS client_id, ${NOM_CLIENT} AS client, f.montant_ttc
+         FROM factures f JOIN clients c ON c.id = COALESCE(f.payeur_client_id, f.client_id)
          WHERE f.statut IN ('emise','partielle','impayee')
          ORDER BY f.montant_ttc DESC LIMIT 5`
       );
@@ -773,7 +773,7 @@ router.get("/detail/:type", async (req, res) => {
           `SELECT f.dossier_id, f.client_id, f.numero, ${NOM_CLIENT} AS client, f.montant_ttc, f.date_echeance,
                   CASE WHEN f.date_echeance IS NULL THEN NULL
                        ELSE GREATEST(0, current_date - f.date_echeance) END AS jours_retard
-           FROM factures f JOIN clients c ON c.id = f.client_id
+           FROM factures f JOIN clients c ON c.id = COALESCE(f.payeur_client_id, f.client_id)
            WHERE f.statut IN ('emise','partielle','impayee')
            ORDER BY f.montant_ttc DESC LIMIT 200`
         );
