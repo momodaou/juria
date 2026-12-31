@@ -155,8 +155,12 @@ async function chargerDonnees(pool, factureId) {
     compte = r.rows[0] || null;
   }
 
+  // Choix de la facture (31/12/2026) : « aucun » = aucune coordonnée de paiement ; « compte » = le compte choisi sans les portefeuilles.
+  const affichage = fac.affichage_paiement || "compte_et_mobile";
+  if (affichage === "aucun") compte = null;
+
   // Portefeuilles mobile money à afficher sur les factures (hors compte déjà choisi).
-  const mm = await pool.query(
+  const mm = affichage !== "compte_et_mobile" ? { rows: [] } : await pool.query(
     `SELECT * FROM comptes_bancaires WHERE actif = TRUE AND type = 'mobile_money' AND afficher_sur_factures = TRUE
        AND id IS DISTINCT FROM $1::uuid ORDER BY intitule`, [compte ? compte.id : null]);
 
@@ -439,7 +443,7 @@ function dessinerFacture(doc, { fac, cab, temps, debours, paiements, equipe, com
     doc.moveDown(k * 1);
     doc.font("Helvetica-Bold").fontSize(9).fillColor(STYLE.bleu).text(TX.infosPaiement, xLabel);
     doc.fillColor(STYLE.texte).font("Helvetica").fontSize(8);
-    doc.text(TX.referencesVirement);
+    if (compte || comptesMobile.length) doc.text(TX.referencesVirement);
     if (cab.nif) doc.text(TX.nif(cab.raison_sociale || TX.cabinet, cab.nif));
     const libellesOperateur = { orange_money: "Orange Money", moov_money: "Moov Money", wave: "Wave", sama_money: "Sama Money", autre: "Mobile money" };
     const ecrireCompte = (c) => {

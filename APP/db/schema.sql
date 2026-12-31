@@ -6475,3 +6475,12 @@ INSERT INTO permissions_role (role, action_code, autorise)
 SELECT p.role, 'factures.corriger_payeur', p.role::text IN ('associe','admin_general')
 FROM (SELECT DISTINCT role FROM permissions_role) AS p
 ON CONFLICT (role, action_code) DO NOTHING;
+
+-- =====================================================================
+-- 31/12/2026 — Informations de paiement imprimées sur une facture : compte_et_mobile (défaut, comportement historique),
+-- compte (compte choisi seul) ou aucun. Idempotent.
+-- =====================================================================
+ALTER TABLE factures ADD COLUMN IF NOT EXISTS affichage_paiement VARCHAR(20) NOT NULL DEFAULT 'compte_et_mobile';
+DO $$ BEGIN
+  ALTER TABLE factures ADD CONSTRAINT chk_factures_affichage_paiement CHECK (affichage_paiement IN ('compte_et_mobile','compte','aucun'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;

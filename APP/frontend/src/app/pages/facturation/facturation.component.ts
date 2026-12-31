@@ -113,6 +113,14 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
         <label class="large">Mention (facultatif)
           <input [(ngModel)]="mention" name="mention" placeholder="ex. Frais de virement à la charge du client" />
         </label>
+        <label class="large">Informations de paiement imprimées
+          <select [(ngModel)]="affichagePaiement" name="affichagePaiement">
+            <option value="compte_et_mobile">Compte choisi et portefeuilles mobile money</option>
+            <option value="compte">Compte choisi seulement</option>
+            <option value="aucun">Aucune coordonnée de paiement</option>
+          </select>
+          <span class="hint">Les portefeuilles mobile money se règlent par défaut dans Accès &amp; permissions ; ce choix ne vaut que pour cette facture.</span>
+        </label>
         <div class="large">
           @for (k of [clePayeur()]; track k) { <app-payeur-facture (payeurChange)="payeurNouvelle = $event" /> }
         </div>
@@ -165,6 +173,14 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
         </label>
         <label class="large">Mention (facultatif)
           <input [(ngModel)]="mentionTemps" name="mentionTemps" placeholder="ex. Frais de virement à la charge du client" />
+        </label>
+        <label class="large">Informations de paiement imprimées
+          <select [(ngModel)]="affichagePaiementTemps" name="affichagePaiementTemps">
+            <option value="compte_et_mobile">Compte choisi et portefeuilles mobile money</option>
+            <option value="compte">Compte choisi seulement</option>
+            <option value="aucun">Aucune coordonnée de paiement</option>
+          </select>
+          <span class="hint">Les portefeuilles mobile money se règlent par défaut dans Accès &amp; permissions ; ce choix ne vaut que pour cette facture.</span>
         </label>
         <div class="large">
           @for (k of [clePayeur()]; track k) { <app-payeur-facture (payeurChange)="payeurTemps = $event" /> }
@@ -485,6 +501,13 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
                         @for (c of comptes(); track c.id) {
                           <option [value]="c.id">{{ c.intitule }}{{ c.banque ? ' — ' + c.banque : '' }}</option>
                         }
+                      </select>
+                    </label>
+                    <label class="large">Informations de paiement imprimées
+                      <select [(ngModel)]="edit.affichage_paiement" [name]="'edAffichage' + f.id" [disabled]="!auth.peut('factures.annuler')">
+                        <option value="compte_et_mobile">Compte choisi et portefeuilles mobile money</option>
+                        <option value="compte">Compte choisi seulement</option>
+                        <option value="aucun">Aucune coordonnée de paiement</option>
                       </select>
                     </label>
                     <label class="large">Mention
@@ -997,6 +1020,8 @@ export class FacturationComponent implements OnInit {
   private reinitialiserAcompteTemps(): void { this.acompteMontantTemps = null; this.acompteIntegralTemps = false; this.acompteTemps = this.modeleReglement(); this.dateEmissionTemps = ''; this.numeroOrigineTemps = ''; }
 
   // Payeur (30/12/2026) : celui qui doit, quand ce n'est pas le client du dossier.
+  affichagePaiement = 'compte_et_mobile';
+  affichagePaiementTemps = 'compte_et_mobile';
   payeurNouvelle: PayeurChoisi = null;
   payeurTemps: PayeurChoisi = null;
   readonly clePayeur = signal(0);
@@ -1025,9 +1050,10 @@ export class FacturationComponent implements OnInit {
     if (this.deboursSelectionnes().size) payload.depense_ids = Array.from(this.deboursSelectionnes());
     this.ajouterInfosReglement(payload, this.etatTemps());
     this.ajouterPayeur(payload, this.payeurTemps);
+    if (this.affichagePaiementTemps !== 'compte_et_mobile') payload.affichage_paiement = this.affichagePaiementTemps;
     this.creationFactureEnCours.set(true);
     this.api.creerFacture(payload).subscribe({
-      next: (f) => { this.creationFactureEnCours.set(false); this.message.set(`Facture ${f.numero} émise (TTC ${f.montant_ttc} ${f.devise}).`); this.reinitialiserAcompteTemps(); this.payeurTemps = null; this.clePayeur.update((k) => k + 1); this.rafraichir(); },
+      next: (f) => { this.creationFactureEnCours.set(false); this.message.set(`Facture ${f.numero} émise (TTC ${f.montant_ttc} ${f.devise}).`); this.reinitialiserAcompteTemps(); this.payeurTemps = null; this.affichagePaiementTemps = 'compte_et_mobile'; this.clePayeur.update((k) => k + 1); this.rafraichir(); },
       error: (e) => { this.creationFactureEnCours.set(false); this.erreur.set(e?.error?.error ?? 'Émission impossible'); },
     });
   }
@@ -1367,6 +1393,7 @@ export class FacturationComponent implements OnInit {
       date_echeance: f.date_echeance ? String(f.date_echeance).slice(0, 10) : '',
       compte_reglement_id: f.compte_reglement_id || '',
       mode_reglement: f.mode_reglement || '',
+      affichage_paiement: f.affichage_paiement || 'compte_et_mobile',
       mention: f.mention || '',
     };
   }
@@ -1401,6 +1428,7 @@ export class FacturationComponent implements OnInit {
       // Moyen de règlement choisi explicitement (29/10/2026) ; à défaut, « virement » seulement si un compte est indiqué
       // et qu'aucun moyen n'était encore enregistré (comportement historique).
       if (this.edit.mode_reglement) payload.mode_reglement = this.edit.mode_reglement;
+      if (this.edit.affichage_paiement && this.edit.affichage_paiement !== (f.affichage_paiement || 'compte_et_mobile')) payload.affichage_paiement = this.edit.affichage_paiement;
       if (this.edit.compte_reglement_id) {
         payload.compte_reglement_id = this.edit.compte_reglement_id;
         if (!payload.mode_reglement && !f.mode_reglement) payload.mode_reglement = 'virement';
@@ -1470,6 +1498,7 @@ export class FacturationComponent implements OnInit {
     if ((this.devise === 'USD' || this.devise === 'GBP') && this.tauxApplique) payload.taux_applique = this.tauxApplique;
     this.ajouterInfosReglement(payload, this.etatNouvelle());
     this.ajouterPayeur(payload, this.payeurNouvelle);
+    if (this.affichagePaiement !== 'compte_et_mobile') payload.affichage_paiement = this.affichagePaiement;
     this.creationFactureEnCours.set(true);
     this.api.creerFacture(payload).subscribe({
       next: (f) => {
@@ -1478,7 +1507,7 @@ export class FacturationComponent implements OnInit {
         this.montantHt = null; this.tauxApplique = null; this.objet = ''; this.factureClientId = null; this.factureClientNom = null; this.reinitialiserAcompte();
         this.procedureFacture = '';
         this.sansTva = false; this.motifExoneration = '';
-        this.payeurNouvelle = null; this.clePayeur.update((k) => k + 1);
+        this.payeurNouvelle = null; this.affichagePaiement = 'compte_et_mobile'; this.clePayeur.update((k) => k + 1);
         this.rafraichir();
       },
       error: (e) => { this.creationFactureEnCours.set(false); this.erreur.set(e?.error?.error ?? 'Émission impossible'); },

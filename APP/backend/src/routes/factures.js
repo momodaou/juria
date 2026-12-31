@@ -101,6 +101,10 @@ router.get("/debours", requirePermission("factures.creer"), async (req, res) => 
   }
 });
 
+// Informations de paiement imprimées sur la facture (31/12/2026) : compte choisi + portefeuilles mobile money cochés dans Accès &
+// permissions (défaut, comportement historique), compte choisi seul, ou aucune coordonnée de paiement.
+const AFFICHAGES_PAIEMENT = ["compte_et_mobile", "compte", "aucun"];
+
 // Fiche payeur minimale (30/12/2026) : lecture et contrôle des champs saisis, puis création. Sert à l'émission et à la correction.
 function lireFichePayeur(n) {
   const texte = (v) => (String(v ?? "").trim() || null);
@@ -286,7 +290,7 @@ router.get("/", requireAnyPermission(["factures.consulter", "factures.consulter_
       `SELECT f.id, f.numero, f.objet, f.mode, f.montant_ht, f.taux_tva, f.montant_frais, f.montant_debours, f.montant_ttc, f.devise,
               f.taux_applique, f.montant_ttc_xof, f.statut, f.mention, f.mode_reglement, f.compte_reglement_id,
               f.date_emission, f.numero_origine, f.date_echeance, f.dossier_id, f.client_id, f.retro_exclue, f.avec_tva, f.motif_exoneration, ${procedureDe("f").select},
-              f.emise_par, f.diffusion_restreinte, f.restriction_motif, f.payeur_client_id,
+              f.emise_par, f.diffusion_restreinte, f.restriction_motif, f.payeur_client_id, f.affichage_paiement,
               COALESCE(NULLIF(py.denomination, ''), py.prenom || ' ' || py.nom) AS payeur_nom,
               (SELECT u.prenom || ' ' || u.nom FROM utilisateurs u WHERE u.id = f.emise_par) AS emise_par_nom,
               f.cree_le, inter.nom AS modifiee_par_nom, inter.le AS modifiee_le,
@@ -541,6 +545,10 @@ router.post("/", requirePermission("factures.creer"), async (req, res) => {
       payeurId = existe.id;
     }
     if (payeurId === clientId) payeurId = null;
+    if (b.affichage_paiement !== undefined && !AFFICHAGES_PAIEMENT.includes(b.affichage_paiement)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "Informations de paiement invalides." });
+    }
     if (!b.mode) {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "mode d'honoraires requis" });
@@ -610,16 +618,16 @@ router.post("/", requirePermission("factures.creer"), async (req, res) => {
           provision, devise, taux_applique, date_taux, taux_verrouille, montant_ttc_xof,
           libelle_principal, montant_frais, montant_debours, statut, date_emission, date_echeance,
           mode_reglement, compte_reglement_id, mention, objet, numero_origine, instance_id, retro_exclue, retro_exclue_motif,
-          avec_tva, motif_exoneration, emise_par, payeur_client_id)
+          avec_tva, motif_exoneration, emise_par, payeur_client_id, affichage_paiement)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,COALESCE($9,0),$10,$11,COALESCE($21::date, current_date),TRUE,$12,
-               $13,$14,$15,'emise',COALESCE($21::date, current_date),$16,$17,$18,$19,$20,$22,$23::uuid,$24,$25,$26,$27,$28::uuid,$29::uuid)
+               $13,$14,$15,'emise',COALESCE($21::date, current_date),$16,$17,$18,$19,$20,$22,$23::uuid,$24,$25,$26,$27,$28::uuid,$29::uuid,$30)
        RETURNING id, numero, numero_origine, date_emission::text AS date_emission, objet, montant_ht, montant_ttc, devise, taux_applique, montant_ttc_xof,
                  montant_frais, montant_debours, statut`,
       [numero, clientId, dossierId, b.mode, ht, tauxTva, tva, ttc, b.provision,
        devise, taux, ttcXof, libellePrincipal, frais, debours, b.date_echeance || null,
        b.mode_reglement || null, b.compte_reglement_id || null, b.mention || null, b.objet || null,
        emission.date, origine.numero, instanceId, retroExclue, retroExclue ? MOTIF_INCIDENT_AUTO : null,
-       avecTvaCreation, avecTvaCreation ? null : (String(b.motif_exoneration || "").trim() || null), req.user.sub, payeurId]
+       avecTvaCreation, avecTvaCreation ? null : (String(b.motif_exoneration || "").trim() || null), req.user.sub, payeurId, b.affichage_paiement || "compte_et_mobile"]
     );
 
     // Acompte / provision reçu à l'émission (16/10/2026) : un premier
@@ -744,14 +752,14 @@ router.post("/:id/annuler", requirePermission("factures.annuler"), async (req, r
 // tant que la facture n'est pas annulée (seul état réellement figé).
 // 28/11/2026 — droits champ par champ : HT/frais = factures.corriger_montant (associés) ; TVA = factures.corriger_tva
 // (associés + admin générale) ; les autres champs (objet, mode, dates, règlement, mention, procédure) = factures.annuler.
-const CHAMPS_ADMINISTRATIFS = ["objet", "mode", "date_emission", "numero_origine", "date_echeance", "mode_reglement", "compte_reglement_id", "mention", "instance_id"];
+const CHAMPS_ADMINISTRATIFS = ["objet", "mode", "date_emission", "numero_origine", "date_echeance", "mode_reglement", "compte_reglement_id", "mention", "instance_id", "affichage_paiement"];
 router.put("/:id", requireAnyPermission(["factures.annuler", "factures.corriger_montant", "factures.corriger_tva", "factures.corriger_payeur"]), async (req, res) => {
   const b = req.body || {};
   try {
     const cur = await pool.query(
       `SELECT statut, montant_ht, taux_tva, avec_tva, motif_exoneration, montant_frais, montant_debours, taux_applique, montant_ttc, objet,
               date_emission::text AS date_emission, numero_origine,
-              date_echeance::text AS date_echeance, mode_reglement, compte_reglement_id, mention, mode FROM factures WHERE id = $1`,
+              date_echeance::text AS date_echeance, mode_reglement, compte_reglement_id, mention, mode, affichage_paiement FROM factures WHERE id = $1`,
       [req.params.id]
     );
     if (!cur.rows[0]) return res.status(404).json({ error: "Facture introuvable" });
@@ -760,6 +768,7 @@ router.put("/:id", requireAnyPermission(["factures.annuler", "factures.corriger_
     }
     const MODES_HONORAIRES = ["forfait", "temps_passe", "success_fee", "abonnement", "consultation", "autre"];
     if (b.mode && !MODES_HONORAIRES.includes(b.mode)) return res.status(400).json({ error: "Mode d'honoraires invalide." });
+    if (b.affichage_paiement !== undefined && !AFFICHAGES_PAIEMENT.includes(b.affichage_paiement)) return res.status(400).json({ error: "Informations de paiement invalides." });
     if (b.mode_reglement && !PAR_CODE[b.mode_reglement]) return res.status(400).json({ error: "Moyen de règlement invalide : choisissez dans la liste." });
     // 28/11/2026 (signalé par l'utilisateur : TVA impossible à corriger sur une facture déjà réglée) : seuls le HT et
     // les frais restent verrouillés dès qu'un paiement existe (le HT est la base des rétrocessions). La TVA se corrige
@@ -872,13 +881,14 @@ router.put("/:id", requireAnyPermission(["factures.annuler", "factures.corriger_
          compte_reglement_id = COALESCE($10::uuid, compte_reglement_id), mention = COALESCE($11, mention),
          mode = COALESCE($13::mode_honoraires, mode), date_emission = COALESCE($14::date, date_emission),
          numero_origine = CASE WHEN $15::boolean THEN $16 ELSE numero_origine END,
-         avec_tva = $17, motif_exoneration = $18
+         avec_tva = $17, motif_exoneration = $18,
+         affichage_paiement = COALESCE($19, affichage_paiement)
        WHERE id = $12
        RETURNING id, numero, numero_origine, date_emission::text AS date_emission, objet, montant_ht, montant_tva, montant_frais, montant_ttc, montant_ttc_xof, statut, date_echeance::text AS date_echeance,
-                 mode_reglement, compte_reglement_id, mention, taux_tva, mode, avec_tva, motif_exoneration`,
+                 mode_reglement, compte_reglement_id, mention, taux_tva, mode, avec_tva, motif_exoneration, affichage_paiement`,
       [b.objet ?? null, ht, tauxTva, tva, frais, ttc, ttcXof,
        b.date_echeance || null, b.mode_reglement || null, b.compte_reglement_id || null, b.mention ?? null,
-       req.params.id, b.mode || null, emission.date, b.numero_origine !== undefined, origine.numero, avecTva, motifExo]
+       req.params.id, b.mode || null, emission.date, b.numero_origine !== undefined, origine.numero, avecTva, motifExo, b.affichage_paiement || null]
     );
     // Le TTC a pu changer (TVA corrigée sur une facture déjà réglée) : statut recalculé d'après les paiements.
     let retrosRetirees = 0;
@@ -924,7 +934,7 @@ router.put("/:id", requireAnyPermission(["factures.annuler", "factures.corriger_
       rows[0].payeur_client_id = cible;
     }
     // Trace (avant / après) d'une correction de facture émise ou payée (29/10/2026).
-    const changements = diffChamps(cur.rows[0], rows[0], ["objet", "mode", "montant_ht", "taux_tva", "avec_tva", "motif_exoneration", "montant_frais", "montant_ttc", "date_emission", "numero_origine", "date_echeance", "mode_reglement", "compte_reglement_id", "mention"]);
+    const changements = diffChamps(cur.rows[0], rows[0], ["objet", "mode", "montant_ht", "taux_tva", "avec_tva", "motif_exoneration", "montant_frais", "montant_ttc", "date_emission", "numero_origine", "date_echeance", "mode_reglement", "compte_reglement_id", "mention", "affichage_paiement"]);
     if (Object.keys(changements).length) {
       await logAudit({ utilisateurId: req.user.sub, action: "modifier_facture", entite: "factures", entiteId: req.params.id,
         details: { numero: rows[0].numero, statut: rows[0].statut, changements, ...(retrosRetirees ? { retrocessions_recalculees: retrosRetirees } : {}) }, ip: req.ip });
