@@ -111,6 +111,8 @@ Permissions : table `permissions_role` + catalogue statique `backend/src/permiss
 
 - **Facture : informations de paiement au choix (déployé le 31/12/2026 : API juria-00272-qlx, écran juria-web-00367-q9b)** : `factures.affichage_paiement` = `compte_et_mobile` (défaut, historique), `compte` ou `aucun` ; choisi à l'émission et corrigible par les associés (`factures.annuler`) ; la case « Afficher sur les factures » de chaque portefeuille reste le défaut du cabinet. Détail : `HISTORY.md` (31/12/2026).
 
+- **Conversion devise → FCFA (déployé le 31/12/2026 : API juria-00273-pj5, écran juria-web-00368-9js)** : équivalent indicatif du montant convenu (euro à parité fixe, dollar et livre d'après le dernier `taux_change`, avec taux et date ; orange au-delà de 30 jours), `GET/POST /api/parametres/taux-change` (saisie : `parametres.taux_change.modifier`, associés + fondateur), devise de la facture et dernier taux pré-remplis depuis le dossier. Taux automatique : non fait (sur demande). Détail : `HISTORY.md` (31/12/2026).
+
 ## Notes pour les futures sessions Claude
 - Avant toute action structurante, consigner l'entrée dans `HISTORY.md`.
 - Tenir ce fichier à jour **en le gardant court** : ajouter une ligne de résumé ici, le détail dans `HISTORY.md`. Si ce fichier dépasse ~100 000 caractères, le réduire à nouveau.
