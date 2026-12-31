@@ -109,6 +109,8 @@ Permissions : table `permissions_role` + catalogue statique `backend/src/permiss
 
 - **Payeur d'une facture (déployé le 30/12/2026 : API juria-00270-k8p, écran juria-web-00365-fxl)** : `factures.payeur_client_id` (NULL = le client lui-même) ; le payeur est le débiteur (PDF « DOIT », impayés, encaissements, relances) ; le dossier, le total facturé, les rétrocessions et les droits restent liés au client du dossier ; correction après émission : `factures.corriger_payeur` (associés + admin générale), avec choix d'un client existant ou création d'une fiche minimale (déployé le 30/12/2026 : API juria-00271-6vs, écran juria-web-00366-jbw). Détail : `HISTORY.md` (30/12/2026).
 
+- **Facture : informations de paiement au choix (déployé le 31/12/2026 : API juria-00272-qlx, écran juria-web-00367-q9b)** : `factures.affichage_paiement` = `compte_et_mobile` (défaut, historique), `compte` ou `aucun` ; choisi à l'émission et corrigible par les associés (`factures.annuler`) ; la case « Afficher sur les factures » de chaque portefeuille reste le défaut du cabinet. Détail : `HISTORY.md` (31/12/2026).
+
 ## Notes pour les futures sessions Claude
 - Avant toute action structurante, consigner l'entrée dans `HISTORY.md`.
 - Tenir ce fichier à jour **en le gardant court** : ajouter une ligne de résumé ici, le détail dans `HISTORY.md`. Si ce fichier dépasse ~100 000 caractères, le réduire à nouveau.
