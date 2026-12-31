@@ -1,7 +1,8 @@
 import { Component, inject, signal, computed, OnInit } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService, ParametresHonoraires, ParametresCabinet } from '../../core/api.service';
+import { TauxChange } from '../../core/devises';
 import { ComptesCabinetComponent } from '../../core/comptes-cabinet.component';
 import { CourrierReglagesComponent } from '../../core/courrier-reglages.component';
 import { AuthService } from '../../core/auth.service';
@@ -13,7 +14,7 @@ import { NATURES_PETITE_CAISSE, NATURES_CAISSE_PROCEDURE, NATURES_PETITE_CAISSE_
 @Component({
   selector: 'app-acces',
   standalone: true,
-  imports: [DatePipe, FormsModule, MenuActionsComponent, ComptesCabinetComponent, CourrierReglagesComponent, NaturesDepensePickerComponent],
+  imports: [DatePipe, DecimalPipe, FormsModule, MenuActionsComponent, ComptesCabinetComponent, CourrierReglagesComponent, NaturesDepensePickerComponent],
   template: `
     <header class="page-head">
       <div>
@@ -185,6 +186,30 @@ import { NATURES_PETITE_CAISSE, NATURES_CAISSE_PROCEDURE, NATURES_PETITE_CAISSE_
             }
           }
           @if (emailsMessage()) { <p class="muted" style="margin-top:8px">{{ emailsMessage() }}</p> }
+        </section>
+      }
+
+      @if (auth.peut('parametres.taux_change.modifier')) {
+        <section class="panel">
+          <h3>Taux de change (dollar, livre)</h3>
+          <p class="muted">Sert à l'équivalent en FCFA indicatif d'un montant convenu et au pré-remplissage du taux d'une facture. Une facture fige toujours son propre taux à l'émission. L'euro est à parité fixe (655,957) : rien à saisir.</p>
+          @if (tauxConnus().length) {
+            <table>
+              <tr><th>Devise</th><th>Dernier taux</th><th>Date</th><th>Origine</th></tr>
+              @for (t of tauxConnus(); track t.devise_code) {
+                <tr><td>{{ t.devise_code }}</td><td>{{ t.taux | number:'1.0-4' }} FCFA</td><td>{{ t.date ? (t.date | date:'dd/MM/yyyy') : '—' }}</td><td class="muted">{{ t.source }}</td></tr>
+              }
+            </table>
+          }
+          <div class="upload">
+            <select class="sel" [(ngModel)]="tauxSaisie.devise_code" name="tauxDevise">
+              <option value="USD">Dollar (USD)</option><option value="GBP">Livre (GBP)</option>
+            </select>
+            <input class="in" type="number" step="0.0001" min="0" [(ngModel)]="tauxSaisie.taux" name="tauxValeur" placeholder="1 unité = … FCFA" style="max-width:180px" />
+            <input class="in" type="date" [(ngModel)]="tauxSaisie.date" name="tauxDate" [max]="aujourdhuiTaux" />
+            <button class="btn sm" (click)="enregistrerTaux()" [disabled]="!(tauxSaisie.taux > 0)">Enregistrer le taux</button>
+          </div>
+          @if (messageTaux()) { <p class="muted">{{ messageTaux() }}</p> }
         </section>
       }
 
@@ -529,7 +554,23 @@ export class AccesComponent implements OnInit {
     this.chargerAudit();
   }
 
+  readonly tauxConnus = signal<TauxChange[]>([]);
+  readonly messageTaux = signal('');
+  readonly aujourdhuiTaux = new Date().toISOString().slice(0, 10);
+  tauxSaisie: { devise_code: string; taux: number; date: string } = { devise_code: 'USD', taux: 0, date: this.aujourdhuiTaux };
+  chargerTaux(): void {
+    if (this.auth.peut('parametres.taux_change.modifier')) this.api.tauxChange().subscribe({ next: (t) => this.tauxConnus.set(t), error: () => {} });
+  }
+  enregistrerTaux(): void {
+    this.messageTaux.set('');
+    this.api.saisirTauxChange({ ...this.tauxSaisie, taux: Number(this.tauxSaisie.taux) }).subscribe({
+      next: () => { this.messageTaux.set('Taux enregistré.'); this.tauxSaisie = { ...this.tauxSaisie, taux: 0 }; this.chargerTaux(); },
+      error: (e) => this.messageTaux.set(e?.error?.error ?? 'Enregistrement impossible.'),
+    });
+  }
+
   ngOnInit(): void {
+    this.chargerTaux();
     this.api.utilisateurs(null).subscribe({ next: (u) => this.utilisateurs.set(u) });
     this.api.catalogueActionsDelegation().subscribe({ next: (c) => this.catalogueActions.set(c) });
     this.chargerDelegations();

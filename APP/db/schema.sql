@@ -6484,3 +6484,12 @@ ALTER TABLE factures ADD COLUMN IF NOT EXISTS affichage_paiement VARCHAR(20) NOT
 DO $$ BEGIN
   ALTER TABLE factures ADD CONSTRAINT chk_factures_affichage_paiement CHECK (affichage_paiement IN ('compte_et_mobile','compte','aucun'));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- =====================================================================
+-- 31/12/2026 — Saisie d'un taux de change (dollar, livre) sans facturer : associés et associé fondateur (ajustable dans la Matrice).
+-- Idempotent.
+-- =====================================================================
+INSERT INTO permissions_role (role, action_code, autorise)
+SELECT p.role, 'parametres.taux_change.modifier', p.role::text IN ('associe','associe_fondateur')
+FROM (SELECT DISTINCT role FROM permissions_role) AS p
+ON CONFLICT (role, action_code) DO NOTHING;

@@ -184,6 +184,7 @@ const CATALOGUE = [
   // Ajout 28/08/2026 (facture PDF enrichie) : identité du cabinet (en-tête
   // facture) + comptes bancaires (RIB imprimé sur la facture) n'avaient
   // aucune route d'écriture jusqu'ici — voir schema.sql.
+  { code: "parametres.taux_change.modifier", module: "Paramètres cabinet", label: "Saisir un taux de change (dollar, livre)", restreinte: true },
   { code: "parametres.cabinet.modifier", module: "Paramètres cabinet", label: "Modifier l'identité du cabinet et les comptes bancaires", restreinte: true },
 ];
 

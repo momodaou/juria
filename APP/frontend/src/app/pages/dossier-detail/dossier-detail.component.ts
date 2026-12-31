@@ -12,7 +12,7 @@ import { libelleRole } from '../../core/roles';
 import { LibellePipe } from '../../core/libelles';
 import { ApporteursPanelComponent } from '../../core/apporteurs-panel.component';
 import { DossierPickerComponent } from '../../core/dossier-picker.component';
-import { DEVISES_HONORAIRES, libelleDevise, equivalentFcfa } from '../../core/devises';
+import { DEVISES_HONORAIRES, libelleDevise, equivalentIndicatif, TauxChange } from '../../core/devises';
 import { LIBELLES_DEGRE, numProcedure, mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../core/procedures';
 
 @Component({
@@ -91,7 +91,7 @@ import { LIBELLES_DEGRE, numProcedure, mentionProcedure, mentionProcedureUtile, 
               <div class="montant-sens">({{ d.mode_honoraires_precision }})</div>
             }
             @if (d.montant_convenu_xof) {
-              <div class="montant-sens">Montant convenu : {{ d.montant_convenu_xof | number }} {{ libelleDevise(d.montant_convenu_devise) }}@if (equivalent(d); as eq) { (≈ {{ eq | number }} FCFA) }</div>
+              <div class="montant-sens">Montant convenu : {{ d.montant_convenu_xof | number }} {{ libelleDevise(d.montant_convenu_devise) }}@if (equivalent(d); as eq) { <span [class.taux-ancien]="eq.ancien" [title]="eq.ancien ? 'Taux ancien (plus de 30 jours) : à mettre à jour' : ''">({{ eq.texte }})</span> }</div>
             }
             @if (d.mode_honoraires === 'abonnement') {
               <div class="montant-sens">
@@ -1392,6 +1392,7 @@ import { LIBELLES_DEGRE, numProcedure, mentionProcedure, mentionProcedureUtile, 
     }
   `,
   styles: [`
+    .taux-ancien{color:var(--amber, #b7791f)}
     /* 09/10/2026 — traçabilité procédurale, intégrée au pied de l'en-tête bleu
        (repositionnée le 09/10/2026, 2e passe) plutôt que laissée en texte libre
        entre la carte et les sous-rubriques du dessous. */
@@ -1459,7 +1460,8 @@ export class DossierDetailComponent implements OnInit {
   readonly auth = inject(AuthService);
   readonly devisesHonoraires = DEVISES_HONORAIRES;
   readonly libelleDevise = libelleDevise;
-  equivalent(d: any): number | null { return equivalentFcfa(d?.montant_convenu_xof, d?.montant_convenu_devise); }
+  readonly tauxChange = signal<TauxChange[]>([]);
+  equivalent(d: any) { return equivalentIndicatif(d?.montant_convenu_xof, d?.montant_convenu_devise, this.tauxChange()); }
   private readonly preview = inject(DocumentPreviewService);
   readonly libelleRole = libelleRole;
 
@@ -2667,6 +2669,7 @@ export class DossierDetailComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.api.tauxChange().subscribe({ next: (t) => this.tauxChange.set(t), error: () => {} });
     // La fiche d'un dossier est la même route pour tous les dossiers : cliquer sur un dossier connexe ou lié depuis la fiche d'un
     // autre dossier réutilise ce composant, seul le paramètre change (l'adresse change mais rien ne se rechargeait). On suit donc
     // le paramètre au lieu de ne le lire qu'une fois (14/11/2026).

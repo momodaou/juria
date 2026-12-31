@@ -9,6 +9,7 @@ import { AuthService } from '../../core/auth.service';
 import { DocumentPreviewService } from '../../core/document-preview.service';
 import { ClientPickerComponent } from '../../core/client-picker.component';
 import { PayeurFactureComponent, PayeurChoisi } from '../../core/payeur-facture.component';
+import { TauxChange } from '../../core/devises';
 import { DossierPickerComponent } from '../../core/dossier-picker.component';
 import { MenuActionsComponent, ActionMenuItem } from '../../core/menu-actions.component';
 import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../core/procedures';
@@ -83,6 +84,7 @@ import { mentionProcedure, mentionProcedureUtile, optionProcedure } from '../../
         @if (devise === 'USD' || devise === 'GBP') {
           <label>Taux vers XOF
             <input type="number" step="0.0001" [(ngModel)]="tauxApplique" name="taux" placeholder="ex. 610" />
+            @if (dernierTaux(); as t) { <span class="hint">Dernier taux connu : {{ t.taux }} du {{ t.date }}</span> }
           </label>
         }
         <label>TVA %
@@ -844,6 +846,7 @@ export class FacturationComponent implements OnInit {
   ngOnInit(): void {
     // Comptes qui reçoivent un règlement : banque et mobile money (ni caisse ni anciens types).
     this.api.comptesBancaires().subscribe({ next: (c) => this.comptes.set(c.filter((x) => ['fonctionnement', 'carpa', 'mobile_money'].includes(x.type))), error: () => {} });
+    this.api.tauxChange().subscribe({ next: (t) => this.tauxConnus.set(t), error: () => {} });
     if (this.auth.peut('factures.consulter')) {
       this.api.moyensPaiement().subscribe({ next: (m) => this.catalogue.set(m), error: () => {} });
       this.api.comptesPourMoyen('especes').subscribe({ next: (c) => this.comptesDepot.set(c), error: () => {} });
@@ -1020,6 +1023,11 @@ export class FacturationComponent implements OnInit {
   private reinitialiserAcompteTemps(): void { this.acompteMontantTemps = null; this.acompteIntegralTemps = false; this.acompteTemps = this.modeleReglement(); this.dateEmissionTemps = ''; this.numeroOrigineTemps = ''; }
 
   // Payeur (30/12/2026) : celui qui doit, quand ce n'est pas le client du dossier.
+  readonly tauxConnus = signal<TauxChange[]>([]);
+  dernierTaux(): { taux: number; date: string } | null {
+    const t = this.tauxConnus().find((y) => y.devise_code === this.devise && !y.fixe);
+    return t ? { taux: t.taux, date: (t.date || '').slice(0, 10).split('-').reverse().join('/') } : null;
+  }
   affichagePaiement = 'compte_et_mobile';
   affichagePaiementTemps = 'compte_et_mobile';
   payeurNouvelle: PayeurChoisi = null;
@@ -1250,7 +1258,20 @@ export class FacturationComponent implements OnInit {
     // Procédure concernée (lot 3, 13/11/2026) : proposée seulement si le dossier choisi compte plusieurs procédures.
     this.procedureFacture = '';
     this.proceduresDossier.set([]);
-    if (d?.id) this.api.dossier(d.id).subscribe({ next: (x) => this.proceduresDossier.set(x.instances ?? []), error: () => {} });
+    if (d?.id) this.api.dossier(d.id).subscribe({
+      next: (x) => {
+        this.proceduresDossier.set(x.instances ?? []);
+        // Devise convenue du dossier (visible seulement avec le droit « Voir les honoraires ») : proposée, jamais imposée ;
+        // pour le dollar et la livre, le dernier taux connu est repris (modifiable). Le montant, lui, n'est pas pré-rempli.
+        const convenue = x.montant_convenu_devise as string | null;
+        if (convenue && convenue !== 'XOF' && ['EUR', 'USD', 'GBP'].includes(convenue)) {
+          this.devise = convenue;
+          const t = this.tauxConnus().find((y) => y.devise_code === convenue && !y.fixe);
+          this.tauxApplique = t ? t.taux : null;
+        }
+      },
+      error: () => {},
+    });
     if (!this.auth.peut('factures.consulter')) { this.dossierId = d?.id ?? ''; this.rafraichir(); }
   }
   readonly mentionProcedure = mentionProcedure;

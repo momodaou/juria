@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import type { TauxChange } from './devises';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
@@ -1266,6 +1267,12 @@ export class ApiService {
   }
 
   // Seuils d'honoraires minimum + quota pro bono (anti-dissimulation)
+  tauxChange(): Observable<TauxChange[]> {
+    return this.http.get<TauxChange[]>(`${this.base}/api/parametres/taux-change`);
+  }
+  saisirTauxChange(payload: { devise_code: string; taux: number; date?: string }): Observable<any> {
+    return this.http.post(`${this.base}/api/parametres/taux-change`, payload);
+  }
   parametresHonoraires(): Observable<ParametresHonoraires> {
     return this.http.get<ParametresHonoraires>(`${this.base}/api/parametres/honoraires`);
   }

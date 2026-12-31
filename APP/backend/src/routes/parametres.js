@@ -41,6 +41,49 @@ router.get("/honoraires", async (req, res) => {
   }
 });
 
+// GET /api/parametres/taux-change — dernier taux connu par devise (31/12/2026) : l'euro à parité fixe, les autres devises
+// d'après l'historique `taux_change` (taux saisi à l'émission d'une facture ou dans les paramètres). Lecture ouverte : indicatif.
+router.get("/taux-change", async (req, res) => {
+  try {
+    const { rows: fixes } = await pool.query(
+      "SELECT code AS devise_code, parite_xof::float8 AS taux FROM devises WHERE actif AND NOT flottante AND code <> 'XOF' AND parite_xof IS NOT NULL");
+    const { rows: connus } = await pool.query(
+      `SELECT DISTINCT ON (t.devise_code) t.devise_code, t.taux_vers_xof::float8 AS taux, t.date_taux::text AS date, t.source
+       FROM taux_change t JOIN devises d ON d.code = t.devise_code AND d.actif AND d.flottante
+       ORDER BY t.devise_code, t.date_taux DESC`);
+    res.json([...fixes.map((f) => ({ ...f, date: null, source: "parité fixe", fixe: true })), ...connus]);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
+// POST /api/parametres/taux-change { devise_code, taux, date? } — enregistre un taux sans émettre de facture (31/12/2026).
+router.post("/taux-change", requirePermission("parametres.taux_change.modifier"), async (req, res) => {
+  const b = req.body || {};
+  const taux = Number(b.taux);
+  const date = b.date ? String(b.date).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  if (!(taux > 0 && taux < 1e6)) return res.status(400).json({ error: "Taux invalide." });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) return res.status(400).json({ error: "Date invalide." });
+  if (date > new Date().toISOString().slice(0, 10)) return res.status(400).json({ error: "La date du taux ne peut pas être dans le futur." });
+  try {
+    const { rows: [dev] } = await pool.query("SELECT code, flottante, actif FROM devises WHERE code = $1", [String(b.devise_code || "").toUpperCase()]);
+    if (!dev || !dev.actif) return res.status(400).json({ error: "Devise inconnue ou inactive." });
+    if (!dev.flottante) return res.status(400).json({ error: "Cette devise est à parité fixe : aucun taux à saisir." });
+    await pool.query(
+      `INSERT INTO taux_change (devise_code, taux_vers_xof, date_taux, source, saisi_par)
+       VALUES ($1,$2,$3::date,'saisie manuelle (paramètres)',$4::uuid)
+       ON CONFLICT (devise_code, date_taux) DO UPDATE SET taux_vers_xof = EXCLUDED.taux_vers_xof, source = EXCLUDED.source, saisi_par = EXCLUDED.saisi_par`,
+      [dev.code, taux, date, req.user.sub]);
+    await logAudit({ utilisateurId: req.user.sub, action: "saisir_taux_change", entite: "taux_change", entiteId: null,
+      details: { devise: dev.code, taux, date }, ip: req.ip });
+    res.status(201).json({ devise_code: dev.code, taux, date });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur" });
+  }
+});
+
 // PUT /api/parametres/honoraires  { frais_procedure_pro_bono_min_xof?, quota_pro_bono_mensuel?, seuil_alerte_vignettes? }
 // Réservé par la matrice de permissions (parametres.honoraires.modifier),
 // pas un requireRole en dur : contrairement à la matrice elle-même, il n'y

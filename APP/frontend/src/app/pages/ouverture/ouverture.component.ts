@@ -1,5 +1,5 @@
 import { Component, inject, signal, OnInit } from '@angular/core';
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
@@ -7,12 +7,12 @@ import { AuthService } from '../../core/auth.service';
 import { ClientPickerComponent } from '../../core/client-picker.component';
 import { libelleRole } from '../../core/roles';
 import { LibellePipe } from '../../core/libelles';
-import { DEVISES_HONORAIRES, equivalentFcfa } from '../../core/devises';
+import { DEVISES_HONORAIRES, equivalentIndicatif, TauxChange } from '../../core/devises';
 
 @Component({
   selector: 'app-ouverture',
   standalone: true,
-  imports: [LibellePipe, FormsModule, RouterLink, ClientPickerComponent, DatePipe, DecimalPipe],
+  imports: [LibellePipe, FormsModule, RouterLink, ClientPickerComponent, DatePipe],
   template: `
     <header class="page-head"><h1>Ouverture de dossier</h1></header>
     @if (courrierSource()) {
@@ -341,7 +341,7 @@ import { DEVISES_HONORAIRES, equivalentFcfa } from '../../core/devises';
                     @for (dv of devisesHonoraires; track dv.code) { <option [value]="dv.code">{{ dv.libelle }}</option> }
                   </select>
                 </div>
-                @if (equivalentConvenu(); as eq) { <div class="montant-sens">≈ {{ eq | number }} FCFA (parité fixe, à titre indicatif)</div> }
+                @if (equivalentConvenu(); as eq) { <div class="montant-sens" [style.color]="eq.ancien ? '#b7791f' : ''">{{ eq.texte }} — à titre indicatif</div> }
               } @else { <input class="in" disabled name="montantVerrouille" placeholder="À déterminer par un associé"> }
             </div>
           }
@@ -509,7 +509,8 @@ export class OuvertureComponent implements OnInit {
   // pour tous les dossiers du client), plus par dossier.
   readonly MODES_MONTANT_CONVENU = ['forfait', 'consultation'];
   readonly devisesHonoraires = DEVISES_HONORAIRES;
-  equivalentConvenu(): number | null { return equivalentFcfa(this.dossier.montant_convenu, this.dossier.montant_convenu_devise); }
+  readonly tauxChange = signal<TauxChange[]>([]);
+  equivalentConvenu() { return equivalentIndicatif(this.dossier.montant_convenu, this.dossier.montant_convenu_devise, this.tauxChange()); }
 
   // Intitulé du dossier (30/08/2026, demande utilisateur) — suggéré
   // automatiquement (« Client c/ Partie adverse » en contentieux, client
@@ -771,6 +772,7 @@ export class OuvertureComponent implements OnInit {
   private courrierSourceId: string | null = null;
 
   ngOnInit(): void {
+    this.api.tauxChange().subscribe({ next: (t) => this.tauxChange.set(t), error: () => {} });
     const pc = this.route.snapshot.queryParamMap;
     this.courrierSourceId = pc.get('courrier');
     this.courrierSource.set(pc.get('courrierRef'));
